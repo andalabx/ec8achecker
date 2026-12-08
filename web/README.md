@@ -18,7 +18,9 @@ Responses: `200` with the record; `422` when the record the extractor produced b
 contract, carrying `error`, `field` naming the offending property (for a missing required
 property, the name of the absent key), the failing `path` and the schema's `message`; `400`
 when the body has no `image` file part or the part is empty; `415` when the body is not
-multipart; `413` over 20 MiB; `405` for a method other than POST; `404` for any other path.
+multipart; `411` when `Content-Length` is absent or not a number; `413` when the declared
+length is below 1 or over 20 MiB, refused before the body is read; `405` for a method other
+than POST; `404` for any other path.
 
 The route is a plain WSGI callable built by `make_app(extractor=...)`. `extractor` is the
 reader's own seam and is passed straight to `reader.extract`, which is how the 422 test injects

@@ -125,12 +125,16 @@ def make_app(*, extractor=stub_extract):
                 "length_required",
                 "Content-Length is required",
             )
-        if length > MAX_UPLOAD_BYTES:
+        # A declared length below 1 is refused here, not passed to `read`: a negative
+        # length raises ValueError out of `read` and became a 500, and a zero length
+        # reached the multipart parser as a body with no parts. Neither is a request
+        # the route can answer, so both take the same 413 as an oversized one.
+        if length < 1 or length > MAX_UPLOAD_BYTES:
             return _error(
                 start_response,
                 "413 Content Too Large",
                 "too_large",
-                f"body over {MAX_UPLOAD_BYTES} bytes",
+                f"body must declare 1 to {MAX_UPLOAD_BYTES} bytes, got {length}",
             )
 
         body = environ["wsgi.input"].read(length)
