@@ -1,4 +1,4 @@
-# Development dependencies for the contract test.
-# Runtime dependencies for the reader, web and model components arrive with their code.
+# Development dependencies for the contract test. Runtime dependencies are in
+# requirements.txt and are needed to run the suite as well as to run the reader.
 pytest>=8,<10
-jsonschema>=4.18,<5
+-r requirements.txt

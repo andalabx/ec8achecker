@@ -13,9 +13,15 @@ list and `path` stops at the object that lacks it. Nothing is coerced, repaired 
 returned partly checked. The image bytes are never read as pixels here and no model is
 called.
 
-Standard library only. The route is a plain WSGI callable, multipart parsing is
-`email.parser`, and `wsgiref.simple_server` is the development server. That keeps the
-reader's only runtime dependency (`jsonschema`) as the only one in the tree.
+An image whose header declares more than the reader's pixel budget is refused by
+`reader.extract` with `ImagePixelBudgetExceeded` before any decode; the route turns that
+into 413 with the `image_too_large` key and the dimensions the header declared. The upload
+body limit's 413 uses a different key, `too_large`, so a client can tell them apart.
+
+Standard library only in this module. The route is a plain WSGI callable, multipart
+parsing is `email.parser`, and `wsgiref.simple_server` is the development server. The
+runtime dependencies of the tree are `jsonschema`, for the record contract, and `Pillow`,
+for the header-only pixel budget the reader applies before decoding.
 """
 
 from __future__ import annotations
@@ -29,6 +35,7 @@ from email.parser import BytesParser
 
 from jsonschema.exceptions import ValidationError
 
+from reader import ImagePixelBudgetExceeded, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE
 from reader import extract as reader_extract
 from reader import stub_extract
 
@@ -48,10 +55,11 @@ def _json_response(start_response, status, payload, extra_headers=()):
     return [body]
 
 
-def _error(start_response, status, code, message, extra_headers=()):
-    return _json_response(
-        start_response, status, {"error": code, "message": message}, extra_headers
-    )
+def _error(start_response, status, code, message, extra_headers=(), fields=None):
+    payload = {"error": code, "message": message}
+    if fields:
+        payload.update(fields)
+    return _json_response(start_response, status, payload, extra_headers)
 
 
 def _uploaded_file(content_type, body):
@@ -161,6 +169,22 @@ def make_app(*, extractor=stub_extract):
             with os.fdopen(handle, "wb") as tmp_file:
                 tmp_file.write(payload)
             record = reader_extract(tmp_path, extractor=extractor)
+        except ImagePixelBudgetExceeded as error:
+            # The reader refused the header before decoding it. The dimensions it reports
+            # are the ones the file declares, so the client can see which limit it broke.
+            return _error(
+                start_response,
+                "413 Content Too Large",
+                error.error_key,
+                str(error),
+                fields={
+                    "width": error.width,
+                    "height": error.height,
+                    "pixels": error.pixels,
+                    "max_pixels": MAX_IMAGE_PIXELS,
+                    "max_side": MAX_IMAGE_SIDE,
+                },
+            )
         except ValidationError as error:
             return _json_response(
                 start_response,

@@ -28,9 +28,13 @@ not do.
 
 `reader.extract(image_path)` is the only way into the reader. It returns a record only if the
 record satisfies `schema/record.schema.json`, and raises the schema's own `ValidationError`
-otherwise. The extractor behind it at this commit is `stub_extract`, which reads no pixels and
-returns `fixtures/sample_record.json` unchanged, so the record's numbers and its
-`image_sha256` do not come from the image passed in. `reader/README.md` says this plainly.
+otherwise. Before any extractor runs, it reads the image header with Pillow and refuses a file
+that declares more than 40,000,000 px or a side over 20,000 px, raising
+`ImagePixelBudgetExceeded` with the dimensions the header stated; `.load()` is never called, so
+no pixel is decoded to make that decision. The extractor behind it at this commit is
+`stub_extract`, which reads no pixels and returns `fixtures/sample_record.json` unchanged, so
+the record's numbers and its `image_sha256` do not come from the image passed in.
+`reader/README.md` says this plainly.
 
 ## The contract
 
@@ -46,25 +50,34 @@ truth.
 
 ## Tests
 
-Three files, eleven tests. `tests/test_record_schema.py` validates `fixtures/sample_record.json`
+Five files, twenty-four tests. `tests/test_record_schema.py` validates `fixtures/sample_record.json`
 against the schema, asserts that seventeen deliberately wrong fields are rejected, and checks
 that the fixture's arithmetic is self-consistent so the `checks` block cannot lie.
 `tests/test_reader_extract.py` calls `reader.extract` on `fixtures/sample_sheet_stub.png` and
 asserts the returned record validates, then injects a record with a bad `status` and asserts the
-entry point refuses it with the schema error naming that path. `tests/test_web_http.py` posts a
-multipart body to `POST /extract` over a real socket and asserts a 200 whose body validates
-against the schema, a 422 when the extractor below the route returns a record the contract
-refuses, a 422 naming the missing `field` when a required property is absent, and a 200 for the
-unchanged fixture after that mapping.
+entry point refuses it with the schema error naming that path. `tests/test_image_budget.py`
+drives the header-only pixel budget: a 20000x20000 PNG header with no pixel data is refused
+before the extractor is reached, a real 1000x1160 image passes, the limits are inclusive at
+exactly 40,000,000 px, a 20,001 px side is refused on the side rule alone, `Image.load` is
+never called during either path, and the route answers 413 with the `image_too_large` key over
+a socket. `tests/test_web_http.py` posts a multipart body to `POST /extract` over a real socket
+and asserts a 200 whose body validates against the schema, a 422 when the extractor below the
+route returns a record the contract refuses, a 422 naming the missing `field` when a required
+property is absent, and a 200 for the unchanged fixture after that mapping.
+`tests/test_web_error_keys.py` pins one key of the 422 body per test.
 
+    make check
     python -m pytest -q
     python -m unittest discover -s tests
 
-Both commands pass at this commit. Development dependencies are in `requirements-dev.txt`
-(`pytest`, `jsonschema`). `jsonschema` remains the only runtime dependency: the route in
-`web/service.py` is standard library only (`wsgiref`, `email.parser`), so adding it pulled in no
-package. The tests do not need network access; `tests/test_web_http.py` binds a loopback socket
-on an ephemeral port and closes it.
+All three commands pass at this commit, `make check` naming the five files explicitly so a
+deleted file fails the run instead of shrinking it. Development dependencies are in
+`requirements-dev.txt` (`pytest`, `jsonschema`). Runtime dependencies are `jsonschema`, for the
+record contract, and `Pillow`, for the header-only pixel budget: the route in `web/service.py`
+is still standard library only (`wsgiref`, `email.parser`), but the reader opens the image
+header with Pillow before it hands anything to an extractor. The tests do not need network
+access; `tests/test_web_http.py` and the route test in `tests/test_image_budget.py` bind a
+loopback socket on an ephemeral port and close it.
 
 Note on interpreters: this host's `python3` is 3.14 without pytest, while `python3.12` has
 pytest 9.2. Only `python3.12 -m pytest` and `python3.12 -m unittest` run the suite here; the

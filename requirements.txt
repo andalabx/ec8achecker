@@ -1,0 +1,7 @@
+# Runtime dependencies of the reader and the route.
+#
+# jsonschema   validates a record against schema/record.schema.json.
+# Pillow       reads the image header for the pixel budget in reader/pipeline.py, before
+#              any decode and before an extractor is called.
+jsonschema>=4.18,<5
+Pillow>=10,<14

@@ -17,6 +17,25 @@ The extractor is a keyword-only seam, `extract(image_path, *, extractor=stub_ext
 extractor takes a `Path` and returns a record-shaped mapping. It does not validate, because
 `extract` validates in exactly one place.
 
+## The pixel budget
+
+Before the extractor is called, `extract` runs `check_pixel_budget(path)`. It opens the file
+with Pillow, reads `.size`, and never calls `.load()`, so the decision costs one header parse
+and no pixel decode. The limits are 40,000,000 px of area and 20,000 px per side, both
+inclusive; a header outside either raises `ImagePixelBudgetExceeded` carrying `width`, `height`,
+`pixels` and `error_key = "image_too_large"`. A 1 x 40,000,000 strip is inside the area budget
+and is still refused, which is what the side limit is for.
+
+`Image.MAX_IMAGE_PIXELS` is set to `None` in this module. Pillow's own limit (89,478,485 px
+with a warning, an error at twice that) fires inside `Image.open()` and would make the header
+of anything above ~179M px unreadable, turning the refusal into a 500 on exactly the files this
+guard exists for. One explicit budget decides instead, and it is stricter than Pillow's.
+
+A file Pillow cannot identify has no declared pixel count, so the guard returns `None` and does
+not refuse it; there is no magic-byte or content-type check at this layer, which `REVIEW_T341.md`
+records as a separate gap. Nothing in this module decodes a pixel, so an unidentified file is
+bounded only by the upload body limit.
+
 ## The stub, and what it does not do
 
 `stub_extract` reads no pixels and returns `fixtures/sample_record.json` unchanged. Every
