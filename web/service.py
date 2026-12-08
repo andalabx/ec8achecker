@@ -31,13 +31,16 @@ instead of a 200 built from a fragment of the upload.
 
 An image whose header declares more than the reader's pixel budget is refused by
 `reader.extract` with `ImagePixelBudgetExceeded` before any decode; the route turns that
-into 413 with the `image_too_large` key and the dimensions the header declared. The upload
-body limit's 413 uses a different key, `too_large`, so a client can tell them apart.
+into 413 with the `image_too_large` key and the dimensions the header declared. A part
+whose bytes carry no parseable PNG `IHDR` or JPEG `SOFn` is refused with 415 and the
+`image_unreadable` key, so a body that is not an image is never handed to an extractor.
+The upload body limit's 413 uses a different key, `too_large`, so a client can tell them
+apart.
 
 Standard library only in this module. The route is a plain WSGI callable, the multipart
-framing is scanned here, and `wsgiref.simple_server` is the development server. The
-runtime dependencies of the tree are `jsonschema`, for the record contract, and `Pillow`,
-for the header-only pixel budget the reader applies before decoding.
+framing is scanned here, and `wsgiref.simple_server` is the development server. The only
+runtime dependency of the tree is `jsonschema`, for the record contract; the reader parses the
+image header from bytes, so it needs no image library.
 """
 
 from __future__ import annotations
@@ -55,7 +58,8 @@ from email.parser import BytesParser
 
 from jsonschema.exceptions import ValidationError
 
-from reader import ImagePixelBudgetExceeded, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE
+from reader import ImageHeaderUnreadable, ImagePixelBudgetExceeded, MAX_IMAGE_PIXELS
+from reader import MAX_IMAGE_SIDE
 from reader import extract as reader_extract
 from reader import stub_extract
 
@@ -529,6 +533,17 @@ def make_app(*, extractor=stub_extract):
                         "max_pixels": MAX_IMAGE_PIXELS,
                         "max_side": MAX_IMAGE_SIDE,
                     },
+                )
+            except ImageHeaderUnreadable as error:
+                # The bytes are not a PNG or JPEG whose header this reader can parse.
+                # Refused here, not passed to the extractor: an unparseable body is not a
+                # sheet, and answering 200 from an extractor that ignores the file would
+                # make the upload look read.
+                return _error(
+                    start_response,
+                    "415 Unsupported Media Type",
+                    error.error_key,
+                    str(error),
                 )
             except ValidationError as error:
                 return _json_response(

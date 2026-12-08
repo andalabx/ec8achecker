@@ -1,4 +1,8 @@
 # Development dependencies for the contract test. Runtime dependencies are in
 # requirements.txt and are needed to run the suite as well as to run the reader.
+#
+# Pillow is a test dependency only: tests/test_image_budget.py writes real PNGs for the
+# accepted path. The reader itself parses headers from bytes and does not import it.
 pytest>=8,<10
+Pillow>=10,<14
 -r requirements.txt

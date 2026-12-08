@@ -19,7 +19,9 @@ contract, carrying `error`, `field` naming the offending property (for a missing
 property, the name of the absent key), the failing `path` and the schema's `message`; `413`
 with `error: "image_too_large"` when the image header declares more than the reader's pixel
 budget, carrying `width`, `height`, `pixels`, `max_pixels` and `max_side` and refused before
-any decode; `400` with `error: "truncated_body"` when the body ends before the multipart
+any decode; `415` with `error: "image_unreadable"` when the image part's bytes carry no PNG
+`IHDR` or JPEG `SOFn` header the reader can parse, so the body is refused rather than handed to
+an extractor; `400` with `error: "truncated_body"` when the body ends before the multipart
 close delimiter, `error: "short_body"` when it ends before the declared `Content-Length`,
 `error: "no_image_part"` when there is no `image` file part and `error: "empty_image"` when
 that part is empty; `415` when the body is not multipart; `411` when `Content-Length` is
@@ -28,7 +30,8 @@ absent or not a number and the server has not signalled a terminated stream; `41
 that arrive pass 20 MiB; `405` for a method other than POST; `404` for any other path.
 
 The two 413s are different keys on purpose: `too_large` is about the request, `image_too_large`
-is about the image the header describes.
+is about the image the header describes. `image_unreadable` is the 415: the bytes carry no
+header to compare against the budget at all.
 
 The upload cap is applied to bytes counted as they arrive, not to the header alone. The body
 is read from `wsgi.input` in 64 KiB chunks, the read stops at `MAX_UPLOAD_BYTES`, and the
@@ -57,7 +60,8 @@ a record that fails the schema. It is not a configuration knob for production.
 Standard library in this directory: `wsgiref` for the server, a delimiter scan in
 `web/service.py` for the multipart framing and `email.parser` for one part's headers. No
 framework, no page, no form, no JavaScript, no build toolchain. The reader it calls needs
-`jsonschema` and `Pillow`; both are declared in `requirements.txt` at the repository root.
+`jsonschema`, declared in `requirements.txt` at the repository root; it parses the image header
+from bytes and needs no image library.
 
 ## What the 200 does not mean yet
 

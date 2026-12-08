@@ -19,22 +19,25 @@ extractor takes a `Path` and returns a record-shaped mapping. It does not valida
 
 ## The pixel budget
 
-Before the extractor is called, `extract` runs `check_pixel_budget(path)`. It opens the file
-with Pillow, reads `.size`, and never calls `.load()`, so the decision costs one header parse
-and no pixel decode. The limits are 40,000,000 px of area and 20,000 px per side, both
-inclusive; a header outside either raises `ImagePixelBudgetExceeded` carrying `width`, `height`,
-`pixels` and `error_key = "image_too_large"`. A 1 x 40,000,000 strip is inside the area budget
-and is still refused, which is what the side limit is for.
+Before the extractor is called, `extract` runs `check_pixel_budget(path)`. It reads at most
+1 MiB of the file and parses the header from those bytes — the first `IHDR` chunk of a PNG, the
+first `SOFn` frame header of a JPEG — so the decision costs one bounded read and no decode. The
+limits are 40,000,000 px of area and 20,000 px per side, both inclusive; a header outside either
+raises `ImagePixelBudgetExceeded` carrying `width`, `height`, `pixels` and
+`error_key = "image_too_large"`. A 1 x 40,000,000 strip is inside the area budget and is still
+refused, which is what the side limit is for.
 
-`Image.MAX_IMAGE_PIXELS` is set to `None` in this module. Pillow's own limit (89,478,485 px
-with a warning, an error at twice that) fires inside `Image.open()` and would make the header
-of anything above ~179M px unreadable, turning the refusal into a 500 on exactly the files this
-guard exists for. One explicit budget decides instead, and it is stricter than Pillow's.
+Nothing here asks Pillow, or any image library, what the file is. That is deliberate: Pillow
+10.2 does not identify a JPEG that carries only its frame header — the fixture
+`fixtures/hostile/jpeg_30000x30000_header.jpg` — while 13 does, so a guard built on
+`Image.open()` silently stopped refusing those bytes on 10.2 and passed them to the extractor
+(T413). Parsing `SOFn` and `IHDR` gives the same answer on both versions.
 
-A file Pillow cannot identify has no declared pixel count, so the guard returns `None` and does
-not refuse it; there is no magic-byte or content-type check at this layer, which `REVIEW_T341.md`
-records as a separate gap. Nothing in this module decodes a pixel, so an unidentified file is
-bounded only by the upload body limit.
+A body with neither header — no PNG or JPEG signature, a truncated header, a `SOFn` past the
+1 MiB read window — has no dimensions to compare, so it is refused with
+`ImageHeaderUnreadable` (`error_key = "image_unreadable"`, a 415 at the route). It is never
+passed to an extractor: an unparseable body is not a sheet. Only PNG and JPEG headers are
+parsed; another container is refused at this layer rather than admitted unmeasured.
 
 ## The stub, and what it does not do
 

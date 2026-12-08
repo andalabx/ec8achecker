@@ -28,10 +28,12 @@ not do.
 
 `reader.extract(image_path)` is the only way into the reader. It returns a record only if the
 record satisfies `schema/record.schema.json`, and raises the schema's own `ValidationError`
-otherwise. Before any extractor runs, it reads the image header with Pillow and refuses a file
-that declares more than 40,000,000 px or a side over 20,000 px, raising
-`ImagePixelBudgetExceeded` with the dimensions the header stated; `.load()` is never called, so
-no pixel is decoded to make that decision. The extractor behind it at this commit is
+otherwise. Before any extractor runs it parses the image header from the bytes themselves — the
+`IHDR` chunk of a PNG, the `SOFn` frame header of a JPEG — and refuses a file that declares more
+than 40,000,000 px or a side over 20,000 px, raising `ImagePixelBudgetExceeded` with the
+dimensions the header stated. Bytes with no such header raise `ImageHeaderUnreadable` and are
+never handed to an extractor. No pixel is decoded to make either decision, and no image library
+is asked what the file is. The extractor behind it at this commit is
 `stub_extract`, which reads no pixels and returns `fixtures/sample_record.json` unchanged, so
 the record's numbers and its `image_sha256` do not come from the image passed in.
 `reader/README.md` says this plainly.
@@ -70,12 +72,12 @@ property is absent, and a 200 for the unchanged fixture after that mapping.
     python -m pytest -q
     python -m unittest discover -s tests
 
-All three commands pass at this commit, `make check` naming the five files explicitly so a
+All three commands pass at this commit, `make check` naming the six files explicitly so a
 deleted file fails the run instead of shrinking it. Development dependencies are in
-`requirements-dev.txt` (`pytest`, `jsonschema`). Runtime dependencies are `jsonschema`, for the
-record contract, and `Pillow`, for the header-only pixel budget: the route in `web/service.py`
-is still standard library only (`wsgiref`, `email.parser`), but the reader opens the image
-header with Pillow before it hands anything to an extractor. The tests do not need network
+`requirements-dev.txt` (`pytest`, and `Pillow` for the real PNGs the tests write). The only
+runtime dependency is `jsonschema`, for the record contract: the route in `web/service.py` is
+standard library only (`wsgiref`, `email.parser`), and the reader parses the image header from
+bytes without an image library. The tests do not need network
 access; `tests/test_web_http.py` and the route test in `tests/test_image_budget.py` bind a
 loopback socket on an ephemeral port and close it.
 

@@ -487,7 +487,10 @@ class StreamedBodyTest(unittest.TestCase):
         # T378/T385 saw the same request peak at 243.5 MiB of traced heap, because the
         # body, the MIME concatenation and the decoded part payload all existed at once.
         overhead = len(multipart_body("image", "sheet.png", b""))
-        image_bytes = b"\x00" * (MAX_UPLOAD_BYTES - overhead)
+        # The fixture image's own header comes first: the reader parses a PNG IHDR or JPEG
+        # SOFn from the bytes before an extractor runs, so a body of zeros would now be
+        # refused 415 and this test would stop measuring an admitted upload (T413).
+        image_bytes = self.image + b"\x00" * (MAX_UPLOAD_BYTES - overhead - len(self.image))
         body = multipart_body("image", "sheet.png", image_bytes)
         self.assertEqual(MAX_UPLOAD_BYTES, len(body))
 
@@ -546,7 +549,10 @@ class StreamedBodyTest(unittest.TestCase):
         # A payload with a line that opens like the delimiter but is not it, plus every
         # byte value: the scan must cut at the delimiter and nowhere else.
         tricky = (
-            b"\r\n--" + BOUNDARY[:-1].encode("utf-8") + b"\r\n"
+            # A header the reader can parse, so the payload is admitted and the scan is
+            # what is being measured; everything after it is the delimiter lookalike.
+            self.image
+            + b"\r\n--" + BOUNDARY[:-1].encode("utf-8") + b"\r\n"
             + bytes(range(256)) * 8
             + b"\r\n--\r\n\r\n--\r\n"
             + b"\x00" * 5000

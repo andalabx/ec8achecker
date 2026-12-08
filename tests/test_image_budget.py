@@ -6,18 +6,21 @@ First, an image whose header declares 20000x20000 — 400,000,000 px, ten times 
 and over the 20,000 px side limit as well — is refused before anything decodes it. The file
 is a real PNG but carries only the signature, `IHDR` and `IEND`, so there are no pixel bytes
 in it to read; the refusal therefore cannot depend on a decode. Second, the same entry point
-still accepts a 1000x1160 image and returns the record. Third, the limits are inclusive:
+still accepts a 1000x1160 image and returns the record, as a PNG and as a progressive JPEG.
+Third, the limits are inclusive:
 20,000 x 2,000 is exactly 40,000,000 px and passes, while 20,001 x 10 is 200,010 px and is
 refused on the side rule alone. Fourth, `PIL.Image.Image.load` is never called during a
 refusal, which is the claim `MAX_IMAGE_PIXELS` being unset did not protect (T373). Fifth, the
 route answers 413 with the `image_too_large` key over a real socket, so the named error is
 what a client actually receives.
 
-Pillow's own decompression-bomb limit is 89,478,485 px with a warning and an error at twice
-that, and it fires inside `Image.open()` — which would make the header of the 400,000,000 px
-file unreadable and the refusal a 500. `reader.pipeline` therefore turns that heuristic off at
-import and lets its own stricter budget decide. The first test asserts the reported dimensions
-are the ones the header declares, which is what that choice buys.
+The dimensions are parsed from the bytes — PNG `IHDR`, JPEG `SOFn` — and not asked of an
+image library. That is a correctness requirement, not a preference: Pillow 10.2, which
+`requirements.txt` allowed, cannot identify the header-only JPEG in `fixtures/hostile/`, so a
+guard built on `Image.open()` returned None for it and passed the file to the extractor
+(T413). The same test that reads the 20000x20000 PNG header also reads that JPEG header as
+30000x30000, and a body with no parseable header at all is refused with
+`ImageHeaderUnreadable` instead of being passed on.
 
 Runnable with `python -m pytest` or `python -m unittest discover -s tests`.
 """
@@ -41,9 +44,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from reader import (  # noqa: E402
+    IMAGE_HEADER_UNREADABLE,
     IMAGE_TOO_LARGE,
     MAX_IMAGE_PIXELS,
     MAX_IMAGE_SIDE,
+    ImageHeaderUnreadable,
     ImagePixelBudgetExceeded,
     check_pixel_budget,
     extract,
@@ -77,6 +82,17 @@ def real_png(path, width, height):
     Image.new("L", (width, height), 255).save(path, format="PNG")
 
 
+def real_jpeg(path, width, height):
+    """Write a real progressive JPEG of the given size.
+
+    Progressive carries `SOF2`, not the `SOF0` of the hostile fixture, so this file exercises
+    the rest of the start-of-frame marker set against bytes a decoder accepts.
+    """
+    Image.new("RGB", (width, height), (10, 20, 30)).save(
+        path, format="JPEG", quality=88, progressive=True
+    )
+
+
 def multipart_body(field, filename, payload):
     head = (
         f"--{BOUNDARY}\r\n"
@@ -98,6 +114,8 @@ class PixelBudgetTest(unittest.TestCase):
         cls.long_side.write_bytes(header_only_png(20001, 10))
         cls.accepted = cls.tmpdir / "real-1000x1160.png"
         real_png(cls.accepted, 1000, 1160)
+        cls.accepted_jpeg = cls.tmpdir / "real-1000x1160-progressive.jpg"
+        real_jpeg(cls.accepted_jpeg, 1000, 1160)
         cls.garbage = cls.tmpdir / "not-an-image.bin"
         cls.garbage.write_bytes(b"not an image, no header field at all\n")
         cls.sample = json.loads(SAMPLE_PATH.read_text(encoding="utf-8"))
@@ -129,6 +147,11 @@ class PixelBudgetTest(unittest.TestCase):
     def test_a_1000x1160_image_passes_and_returns_the_record(self):
         self.assertEqual((1000, 1160), check_pixel_budget(self.accepted))
         self.assertEqual(self.sample, extract(self.accepted))
+        # The same size from a progressive JPEG: SOF2 goes through the marker walk and the
+        # file still reaches the extractor, so the parser is not only pinned on PNG.
+        self.assertEqual((1000, 1160), image_header_size(self.accepted_jpeg))
+        self.assertEqual((1000, 1160), check_pixel_budget(self.accepted_jpeg))
+        self.assertEqual(self.sample, extract(self.accepted_jpeg))
 
     def test_the_limits_are_inclusive(self):
         # Exactly on the area budget, both sides inside the side limit.
@@ -163,19 +186,35 @@ class PixelBudgetTest(unittest.TestCase):
 
         self.assertEqual([], reads, "no image was decoded")
 
-    def test_a_file_without_an_image_header_has_no_pixel_count_to_bound(self):
-        # The guard bounds a declared size. A file Pillow cannot identify declares none,
-        # so it is not refused here; content sniffing is still the gap REVIEW_T341 names.
+    def test_a_body_without_a_parseable_header_is_refused_not_passed_on(self):
+        # T413: Pillow 10.2 cannot identify the header-only JPEG that Pillow 13 can, so the
+        # old guard, which asked Pillow, returned None and let those bytes reach the
+        # extractor. Both containers are read from their own bytes now, so the same
+        # refusal holds on either version, and a body with no header at all is a refusal
+        # rather than a pass.
+        jpeg = ROOT / "fixtures" / "hostile" / "jpeg_30000x30000_header.jpg"
+        self.assertEqual((30000, 30000), image_header_size(jpeg))
+        with self.assertRaises(ImagePixelBudgetExceeded) as jpeg_refusal:
+            check_pixel_budget(jpeg)
+        self.assertEqual((30000, 30000), (jpeg_refusal.exception.width,
+                                          jpeg_refusal.exception.height))
+        self.assertEqual(900_000_000, jpeg_refusal.exception.pixels)
+
         self.assertIsNone(image_header_size(self.garbage))
-        self.assertIsNone(check_pixel_budget(self.garbage))
+        with self.assertRaises(ImageHeaderUnreadable) as refused:
+            check_pixel_budget(self.garbage)
+        self.assertEqual(IMAGE_HEADER_UNREADABLE, refused.exception.error_key)
+        self.assertIn("image header cannot be parsed", str(refused.exception))
+
         seen = []
 
         def sentinel(image_path):
             seen.append(image_path)
             return dict(self.sample)
 
-        self.assertEqual(self.sample, extract(self.garbage, extractor=sentinel))
-        self.assertEqual([self.garbage], seen)
+        with self.assertRaises(ImageHeaderUnreadable):
+            extract(self.garbage, extractor=sentinel)
+        self.assertEqual([], seen, "an unparseable body must not reach the extractor")
 
 
 class RoutePixelBudgetTest(unittest.TestCase):

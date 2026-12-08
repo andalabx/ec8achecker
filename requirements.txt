@@ -1,7 +1,11 @@
 # Runtime dependencies of the reader and the route.
 #
 # jsonschema   validates a record against schema/record.schema.json.
-# Pillow       reads the image header for the pixel budget in reader/pipeline.py, before
-#              any decode and before an extractor is called.
+#
+# Pillow is deliberately not a runtime dependency. The pixel budget in
+# reader/pipeline.py parses the PNG IHDR or JPEG SOFn header from the file's own bytes,
+# because Pillow's identification of a header-only JPEG differs between releases: 10.2
+# refuses to identify the one that 13 accepts, and a guard built on Image.open() therefore
+# stopped guarding on that version. Pillow is in requirements-dev.txt because the tests
+# write real PNGs.
 jsonschema>=4.18,<5
-Pillow>=10,<14
