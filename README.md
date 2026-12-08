@@ -1,9 +1,9 @@
 # NaijaOCR
 
 Open reader and verification layer for Nigerian election result sheets (Form EC8A), with a
-public benchmark. This repository is the monorepo. At this commit it is a skeleton: four
-component directories with a README each, the frozen JSON record contract, and the contract
-test. There is no upload path, no extraction, no UI and no model call in the tree.
+public benchmark. This repository is the monorepo. The frozen JSON record contract and the
+reader's single entry point exist, backed by a stub extractor; there is no OCR, no UI, no
+upload path and no model call in the tree.
 
 Source of truth for scope: `docs/NAIJAOCR_PLAN.md` in the AndaLabX agents repo.
 
@@ -14,11 +14,20 @@ Source of truth for scope: `docs/NAIJAOCR_PLAN.md` in the AndaLabX agents repo.
     bench/      NaijaOCR-Bench corpus, loader, scoring (Pierce)
     model/      model cards, bake-off configs, conversion notes (Pierce)
     schema/     record.schema.json, the output contract from plan section 4
-    fixtures/   hand-written records used by tests
-    tests/      contract tests
+    fixtures/   hand-written records and one generated placeholder image, used by tests
+    tests/      contract tests and entry-point tests
+    scripts/    verification and fixture generation helpers
 
-Each component directory holds a README and nothing else. That is deliberate: this ticket
-creates the skeleton and the contract, and nothing may depend on code that does not exist yet.
+`web/`, `bench/` and `model/` hold a README and nothing else, deliberately. `reader/` holds
+the entry point, its stub extractor and a README stating what the stub does not do.
+
+## The reader
+
+`reader.extract(image_path)` is the only way into the reader. It returns a record only if the
+record satisfies `schema/record.schema.json`, and raises the schema's own `ValidationError`
+otherwise. The extractor behind it at this commit is `stub_extract`, which reads no pixels and
+returns `fixtures/sample_record.json` unchanged, so the record's numbers and its
+`image_sha256` do not come from the image passed in. `reader/README.md` says this plainly.
 
 ## The contract
 
@@ -34,15 +43,19 @@ truth.
 
 ## Tests
 
-The contract test validates `fixtures/sample_record.json` against the schema, asserts that
-seventeen deliberately wrong fields are rejected, and checks that the fixture's arithmetic is
-self-consistent so the `checks` block cannot lie.
+Two files, seven tests. `tests/test_record_schema.py` validates `fixtures/sample_record.json`
+against the schema, asserts that seventeen deliberately wrong fields are rejected, and checks
+that the fixture's arithmetic is self-consistent so the `checks` block cannot lie.
+`tests/test_reader_extract.py` calls `reader.extract` on `fixtures/sample_sheet_stub.png` and
+asserts the returned record validates, then injects a record with a bad `status` and asserts the
+entry point refuses it with the schema error naming that path.
 
     python -m pytest -q
     python -m unittest discover -s tests
 
 Both commands pass at this commit. Development dependencies are in `requirements-dev.txt`
-(`pytest`, `jsonschema`). The test does not need network access.
+(`pytest`, `jsonschema`). `jsonschema` is the reader's only runtime dependency at this commit.
+The tests do not need network access.
 
 Note on interpreters: this host's `python3` is 3.14 without pytest, while `python3.12` has
 pytest 9.2. Either works for the suite; the numbers reported in `REVIEW.md` name the
