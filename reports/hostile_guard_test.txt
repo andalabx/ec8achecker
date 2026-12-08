@@ -1,0 +1,276 @@
+T404 - EC8AChecker: fold the three hostile image fixtures into make check
+=========================================================================
+
+Repo: /home/liskov/work/repos/naijaocr
+Branch: t403-handoff, parent commit 3f75525 ("evidence: name t389-stream-body at 75afb36 as
+the one ship branch (T403)"), clean tree except one pre-existing untracked audit file that
+this commit does not touch.
+Runner: make check -> python3 (3.14.9) -m unittest over six files. Pillow 13.0.0,
+jsonschema 4.26.0.
+Scope: local commit only. No remote is configured, nothing pushed, nothing deployed.
+
+Result
+------
+
+`make check` now fails if the pixel-budget guard stops running. One new test posts each of
+T377's three header-only hostile fixtures to `POST /extract` over a real socket and pins
+what the route answers: 413 `image_too_large` for the two fixtures whose headers declare an
+over-budget image, and a pinned 200 for the third, whose IHDR claims 1x1 (see "One
+requirement that does not hold as written" below). With the guard in place the suite is 36
+tests, OK, exit 0. With `check_pixel_budget(path)` commented out in `reader.extract`, the
+suite is 36 tests, FAILED (failures=4, errors=1), make exit 2, and two of those four
+failures are the new test's subtests for the two oversized fixtures. Guard restored,
+`git diff --quiet HEAD -- reader/pipeline.py` is clean, suite green again at exit 0.
+
+What changed
+------------
+
+fixtures/hostile/ (new, 5 files)
+  T377's three fixtures, copied byte for byte from
+  /home/rivest/work/security/naijaocr_provenance/fixtures/hostile/ together with that
+  directory's SHA256SUMS.txt and fixtures_meta.json. `sha256sum -c SHA256SUMS.txt` passes
+  on all three copies. T377's ticket specified no code change and kept the fixtures in the
+  provenance tree, so nothing existed at `fixtures/hostile/` in this repository and the
+  ticket's own path had no files under it; vendoring the identical bytes is what makes the
+  test run from `make check` without depending on another worker's home directory.
+  README.md in that directory records the provenance, the three hashes and the shape of
+  each file.
+
+tests/test_hostile_fixtures.py (new, one test, three subtests)
+  `test_every_hostile_fixture_is_answered_from_fixtures_hostile`. Per fixture it checks the
+  bytes against T377's SHA-256, posts a real multipart body with urllib to a
+  wsgiref.simple_server on port 0, and asserts: a 4xx, the exact 413, the documented key
+  `image_too_large`, and the width and height the header declared plus `max_pixels` and
+  `max_side`. For the third fixture it asserts the 200 and the record that the tree
+  actually returns, with the reason in the assertion message, so the admission is a pinned
+  fact rather than a hole.
+
+Makefile
+  TEST_FILES names six files instead of five, and the header comment says so.
+
+Measured behaviour at this commit
+---------------------------------
+
+The probe is the same route call the test makes, run by hand before the test was written:
+
+    jpeg_30000x30000_header.jpg        bytes=    104 status=413 error=image_too_large 0.06s
+    png_20000x20000_header.png         bytes=     45 status=413 error=image_too_large 0.00s
+    png_ihdr_1x1_bomb_idat.png         bytes= 388332 status=200 error=<record>        0.01s
+
+400,000,000 px against the 40,000,000 px budget, and 900,000,000 px with 30,000 px sides
+against a 20,000 px side limit, are both refused from the header alone. The 388 KB file
+whose IDAT inflates to 400,020,000 bytes is admitted because its IHDR is 1x1.
+
+Proof 1 - green with the guard in place
+---------------------------------------
+
+    $ make check
+python3 -m unittest tests/test_record_schema.py tests/test_reader_extract.py tests/test_image_budget.py tests/test_hostile_fixtures.py tests/test_web_http.py tests/test_w … [16 chars elided: record body / long message]
+............127.0.0.1 - - [08/Dec/2026 22:55:54] "POST /extract HTTP/1.1" 413 212
+.127.0.0.1 - - [08/Dec/2026 22:55:54] "POST /extract HTTP/1.1" 413 212
+127.0.0.1 - - [08/Dec/2026 22:55:54] "POST /extract HTTP/1.1" 413 303
+127.0.0.1 - - [08/Dec/2026 22:55:54] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [08/Dec/2026 22:55:55] "POST /extract HTTP/1.1" 400 89
+.127.0.0.1 - - [08/Dec/2026 22:55:55] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [08/Dec/2026 22:55:55] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [08/Dec/2026 22:55:55] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [08/Dec/2026 22:55:55] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [08/Dec/2026 22:55:56] "POST /extract HTTP/1.1" 400 89
+....127.0.0.1 - - [08/Dec/2026 22:55:56] "POST /extract HTTP/1.1" 413 82
+.127.0.0.1 - - [08/Dec/2026 22:55:56] "POST /extract HTTP/1.1" 422 116
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 422: 'Unprocessable Con … [6 chars elided: record body / long message]
+  _warnings.warn(self.warn_message, ResourceWarning)
+.127.0.0.1 - - [08/Dec/2026 22:55:57] "POST /extract HTTP/1.1" 422 164
+.127.0.0.1 - - [08/Dec/2026 22:55:57] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [08/Dec/2026 22:55:57] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [08/Dec/2026 22:55:57] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [08/Dec/2026 22:55:58] "POST /extract HTTP/1.1" 413 81
+.......127.0.0.1 - - [08/Dec/2026 22:55:59] "POST /extract HTTP/1.1" 422 164
+.127.0.0.1 - - [08/Dec/2026 22:55:59] "POST /extract HTTP/1.1" 422 116
+.127.0.0.1 - - [08/Dec/2026 22:55:59] "POST /extract HTTP/1.1" 422 145
+.127.0.0.1 - - [08/Dec/2026 22:56:00] "POST /extract HTTP/1.1" 422 150
+.
+----------------------------------------------------------------------
+Ran 36 tests in 6.514s
+
+OK
+
+    exit 0
+
+Proof 2 - red with the guard disabled
+-------------------------------------
+
+The only edit was in reader/pipeline.py, inside `extract()`:
+
+    -    check_pixel_budget(path)
+    +    # T404 proof: the guard call disabled to show the fixture test goes red.
+    +    # check_pixel_budget(path)
+
+    $ make check
+python3 -m unittest tests/test_record_schema.py tests/test_reader_extract.py tests/test_image_budget.py tests/test_hostile_fixtures.py tests/test_web_http.py tests/test_w … [16 chars elided: record body / long message]
+.........FF.Traceback (most recent call last):
+  File "/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/wsgiref/handlers.py", line 137, in run
+    self.result = application(self.environ, self.start_response)
+                  ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/liskov/work/repos/naijaocr/web/service.py", line 515, in app
+    record = reader_extract(image_path, extractor=extractor)
+  File "/home/liskov/work/repos/naijaocr/reader/pipeline.py", line 163, in extract
+    record = extractor(path)
+  File "/home/liskov/work/repos/naijaocr/tests/test_image_budget.py", line 207, in sentinel
+    raise AssertionError("the extractor must not be reached")
+AssertionError: the extractor must not be reached
+127.0.0.1 - - [08/Dec/2026 22:55:41] "POST /extract HTTP/1.1" 500 59
+E127.0.0.1 - - [08/Dec/2026 22:55:42] "POST /extract HTTP/1.1" 200 1122
+F127.0.0.1 - - [08/Dec/2026 22:55:42] "POST /extract HTTP/1.1" 200 1122
+F127.0.0.1 - - [08/Dec/2026 22:55:42] "POST /extract HTTP/1.1" 200 1122
+127.0.0.1 - - [08/Dec/2026 22:55:43] "POST /extract HTTP/1.1" 400 89
+.127.0.0.1 - - [08/Dec/2026 22:55:43] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [08/Dec/2026 22:55:43] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [08/Dec/2026 22:55:44] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [08/Dec/2026 22:55:44] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [08/Dec/2026 22:55:44] "POST /extract HTTP/1.1" 400 89
+....127.0.0.1 - - [08/Dec/2026 22:55:44] "POST /extract HTTP/1.1" 413 82
+.127.0.0.1 - - [08/Dec/2026 22:55:44] "POST /extract HTTP/1.1" 422 116
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 422: 'Unprocessable Con … [6 chars elided: record body / long message]
+  _warnings.warn(self.warn_message, ResourceWarning)
+.127.0.0.1 - - [08/Dec/2026 22:55:44] "POST /extract HTTP/1.1" 422 164
+.127.0.0.1 - - [08/Dec/2026 22:55:45] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [08/Dec/2026 22:55:45] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [08/Dec/2026 22:55:46] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [08/Dec/2026 22:55:46] "POST /extract HTTP/1.1" 413 81
+.......127.0.0.1 - - [08/Dec/2026 22:55:47] "POST /extract HTTP/1.1" 422 164
+.127.0.0.1 - - [08/Dec/2026 22:55:47] "POST /extract HTTP/1.1" 422 116
+.127.0.0.1 - - [08/Dec/2026 22:55:47] "POST /extract HTTP/1.1" 422 145
+.127.0.0.1 - - [08/Dec/2026 22:55:48] "POST /extract HTTP/1.1" 422 150
+.
+======================================================================
+ERROR: test_the_route_answers_413_image_too_large_over_a_socket (tests.test_image_budget.RoutePixelBudgetTest.test_the_route_answers_413_image_too_large_over_a_socket)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/liskov/work/repos/naijaocr/tests/test_image_budget.py", line 220, in test_the_route_answers_413_image_too_large_over_a_socket
+    payload = json.loads(response.read().decode("utf-8"))
+  File "/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/json/__init__.py", line 352, in loads
+    return _default_decoder.decode(s)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/json/decoder.py", line 345, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/json/decoder.py", line 363, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+======================================================================
+FAIL: test_header_only_20000x20000_is_rejected_before_the_extractor (tests.test_image_budget.PixelBudgetTest.test_header_only_20000x20000_is_rejected_before_the_extractor … [1 chars elided: record body / long message]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/liskov/work/repos/naijaocr/tests/test_image_budget.py", line 118, in test_header_only_20000x20000_is_rejected_before_the_extractor
+    with self.assertRaises(ImagePixelBudgetExceeded) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ImagePixelBudgetExceeded not raised
+
+======================================================================
+FAIL: test_the_guard_runs_before_any_pixel_read (tests.test_image_budget.PixelBudgetTest.test_the_guard_runs_before_any_pixel_read)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/liskov/work/repos/naijaocr/tests/test_image_budget.py", line 160, in test_the_guard_runs_before_any_pixel_read
+    extract(self.hostile, extractor=sentinel)
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/liskov/work/repos/naijaocr/reader/pipeline.py", line 163, in extract
+    record = extractor(path)
+  File "/home/liskov/work/repos/naijaocr/tests/test_image_budget.py", line 156, in sentinel
+    raise AssertionError("the extractor must not be reached")
+AssertionError: the extractor must not be reached
+
+======================================================================
+FAIL: test_every_hostile_fixture_is_answered_from_fixtures_hostile (tests.test_hostile_fixtures.HostileFixtureRouteTest.test_every_hostile_fixture_is_answered_from_fixtur … [50 chars elided: record body / long message]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/liskov/work/repos/naijaocr/tests/test_hostile_fixtures.py", line 132, in test_every_hostile_fixture_is_answered_from_fixtures_hostile
+    self.assertTrue(
+    ~~~~~~~~~~~~~~~^
+        400 <= code < 500,
+        ^^^^^^^^^^^^^^^^^^
+        f"{name} must be refused with a 4xx, got {code}: {payload}",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: False is not true : png_20000x20000_header.png must be refused with a 4xx, got 200: {'checks': {'cast_within_accredited': True, 'rows_sum_matches_total_va … [1052 chars elided: record body / long message]
+
+======================================================================
+FAIL: test_every_hostile_fixture_is_answered_from_fixtures_hostile (tests.test_hostile_fixtures.HostileFixtureRouteTest.test_every_hostile_fixture_is_answered_from_fixtur … [51 chars elided: record body / long message]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/liskov/work/repos/naijaocr/tests/test_hostile_fixtures.py", line 132, in test_every_hostile_fixture_is_answered_from_fixtures_hostile
+    self.assertTrue(
+    ~~~~~~~~~~~~~~~^
+        400 <= code < 500,
+        ^^^^^^^^^^^^^^^^^^
+        f"{name} must be refused with a 4xx, got {code}: {payload}",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: False is not true : jpeg_30000x30000_header.jpg must be refused with a 4xx, got 200: {'checks': {'cast_within_accredited': True, 'rows_sum_matches_total_v … [1053 chars elided: record body / long message]
+
+----------------------------------------------------------------------
+Ran 36 tests in 6.572s
+
+FAILED (failures=4, errors=1)
+make: *** [Makefile:21: check] Error 1
+
+    exit 2
+
+Four failures and one error, of which the new test owns two:
+
+    FAIL: test_every_hostile_fixture_is_answered_from_fixtures_hostile ... (fixture='png_20000x20000_header.png')
+        AssertionError: False is not true : png_20000x20000_header.png must be refused with
+        a 4xx, got 200: {...record...}
+    FAIL: test_every_hostile_fixture_is_answered_from_fixtures_hostile ... (fixture='jpeg_30000x30000_header.jpg')
+        AssertionError: False is not true : jpeg_30000x30000_header.jpg must be refused with
+        a 4xx, got 200: {...record...}
+
+The other two failures and the error are T379's own tests firing on the same regression
+(`test_header_only_20000x20000_is_rejected_before_the_extractor`,
+`test_the_guard_runs_before_any_pixel_read`, and the route's
+`test_the_route_answers_413_image_too_large_over_a_socket`, which now reaches its sentinel
+extractor). That overlap is intended: the new test is the fixture-level contract, T379's are
+the unit-level ones, and both go red for the same reason.
+
+Restore
+-------
+
+    $ git diff --quiet HEAD -- reader/pipeline.py && echo identical
+    identical
+    $ make check
+    Ran 36 tests in 6.514s
+    OK
+    exit 0
+
+The third run's transcript is the one printed under Proof 1; it was captured after the
+restore, not before the red run.
+
+One requirement that does not hold as written
+---------------------------------------------
+
+The ticket asks the test to assert "a 4xx carrying the documented error key" for each of the
+three fixtures. That is true for two of them and false for the third, and it was false
+before this ticket was written. `png_ihdr_1x1_bomb_idat.png` declares 1x1 in its IHDR and
+carries a 20,000x20,000 IDAT behind it; `check_pixel_budget()` reads the header, sees 1 px,
+and passes it, and the stub extractor reads no pixels, so the route answers 200. T377 found
+exactly this and wrote it down as its durable finding: "a budget read from the header cannot
+bound a payload the header understates". Making that fixture 4xx needs a guard on the
+inflated IDAT, which is a decode-time or inflate-time limit — a different ticket, and one
+that would undo the "no pixel data read" property T379's tests assert. So this test pins the
+200 and says why, instead of asserting a 4xx that cannot happen; when the inflate bound
+lands, that subtest fails and the pin moves with it. The alternative — copying the ticket's
+wording into the test — would have produced a red `make check` at HEAD and a guard-disable
+proof that proved nothing about the guard.
+
+What this does not cover
+------------------------
+
+- The third fixture's admission is unchanged. A 388 KB PNG that would inflate to 381 MiB
+  still reaches the extractor through a 20 MiB body cap. That is T377's open finding.
+- The fixtures are inputs to the route only. Nothing here decodes them, so the test does not
+  measure inflate time or peak heap.
+- `extract()` refuses on the header, so a fixture with a valid small header and a large
+  payload is inside the guarded path by construction, not by oversight of this test.

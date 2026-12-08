@@ -1,0 +1,41 @@
+{
+  "encoder": "Pillow 13.0.0",
+  "fixtures": [
+    {
+      "file": "png_20000x20000_header.png",
+      "bytes": 45,
+      "sha256": "0bf7a11df88d5bf8d03524d320e29d8755d237c1183a93c019b9642145953caf",
+      "construction": "PNG signature + IHDR + IEND, no IDAT",
+      "header_claims": {
+        "width": 20000,
+        "height": 20000
+      },
+      "payload_pixels_if_decoded": 400000000,
+      "idat_inflated_bytes": null
+    },
+    {
+      "file": "jpeg_30000x30000_header.jpg",
+      "bytes": 104,
+      "sha256": "e74172ea55a82507ef6d7f0be505a49df8c48307a0ce63b8e7b9b3f1eb013e20",
+      "construction": "SOI APP0 DQT SOF0 EOI, no SOS/scan data",
+      "header_claims": {
+        "width": 30000,
+        "height": 30000
+      },
+      "payload_pixels_if_decoded": 900000000,
+      "idat_inflated_bytes": null
+    },
+    {
+      "file": "png_ihdr_1x1_bomb_idat.png",
+      "bytes": 388332,
+      "sha256": "928a8677bd44be0a52424a01eb9a274e0486b7960f8bb8ec283c483fd078411d",
+      "construction": "IHDR 1x1 + 20000x20000 IDAT + IEND",
+      "header_claims": {
+        "width": 1,
+        "height": 1
+      },
+      "payload_pixels_if_decoded": 400000000,
+      "idat_inflated_bytes": 400020000
+    }
+  ]
+}
