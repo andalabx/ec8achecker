@@ -19,3 +19,10 @@ TEST_FILES = \
 .PHONY: check
 check:
 	$(PYTHON) -m unittest $(TEST_FILES)
+
+# `make check-matrix` runs the suite under both interpreters, because the pixel budget's
+# result once depended on the Pillow release. The script prints each interpreter and
+# Pillow version and exits non-zero if either run is red; see scripts/check_pillow_matrix.sh.
+.PHONY: check-matrix
+check-matrix:
+	scripts/check_pillow_matrix.sh

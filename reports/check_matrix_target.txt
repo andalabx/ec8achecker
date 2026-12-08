@@ -1,0 +1,652 @@
+T422 - EC8AChecker: wire the Pillow matrix into make as check-matrix
+=====================================================================
+
+Date: 2026-12-09T00:16:14+01:00, WAT (UTC+01:00).
+Repo: /home/liskov/work/repos/naijaocr
+Branch: t389-stream-body, at HEAD 15c9604 when the runs below were taken. This ticket's
+commit adds only the `check-matrix` target in the Makefile and this report.
+Scope: local repository only. No remote is configured, nothing was pushed, nothing was
+deployed.
+Author: Liskov Anda.
+
+Result
+------
+
+`make check-matrix` now exists and calls `scripts/check_pillow_matrix.sh`. The `check`
+target was not touched: the first 21 lines of the Makefile, which are the whole file at
+15c9604, are byte-identical (same SHA-256). `make check-matrix` exits 0 on the current
+tree with 36 tests OK under each interpreter, and `make check` still exits 0. On a scratch
+copy with `reader/pipeline.py` restored to its pre-6555397 `Image.open()` body, `make
+check-matrix` exits 2: 3.12.3 with Pillow 10.2.0 fails two tests and 3.14.9 with Pillow
+13.0.0 stays green. That split is the defect the matrix exists to catch, and one green
+interpreter cannot show it.
+
+What changed
+------------
+
+The Makefile gains a target after `check`; no existing line changes.
+
+    diff --git a/Makefile b/Makefile
+    index 920f10b..82463f6 100644
+    --- a/Makefile
+    +++ b/Makefile
+    @@ -19,3 +19,10 @@ TEST_FILES = \
+     .PHONY: check
+     check:
+     	$(PYTHON) -m unittest $(TEST_FILES)
+    +
+    +# `make check-matrix` runs the suite under both interpreters, because the pixel budget's
+    +# result once depended on the Pillow release. The script prints each interpreter and
+    +# Pillow version and exits non-zero if either run is red; see scripts/check_pillow_matrix.sh.
+    +.PHONY: check-matrix
+    +check-matrix:
+    +	scripts/check_pillow_matrix.sh
+
+The check target is byte-identical, not merely equivalent. The Makefile at 15c9604 is 21
+lines, and the working tree's first 21 lines compare equal to it:
+
+    $ git show HEAD:Makefile > /tmp/t422-makefile-head
+    $ head -n "$(wc -l < /tmp/t422-makefile-head)" Makefile > /tmp/t422-makefile-prefix
+    $ cmp /tmp/t422-makefile-head /tmp/t422-makefile-prefix && echo "byte-identical"
+    byte-identical
+    $ sha256sum /tmp/t422-makefile-head /tmp/t422-makefile-prefix
+    0329c33ba08271b437d565b4a14319c220ce407e570e0d9dc0d3fdfb38e5fd4d  /tmp/t422-makefile-head
+    0329c33ba08271b437d565b4a14319c220ce407e570e0d9dc0d3fdfb38e5fd4d  /tmp/t422-makefile-prefix
+
+`make -n check-matrix` prints the script, so make resolves the target to the T420 script
+and not to a copy of its body:
+
+    $ make -n check-matrix
+    scripts/check_pillow_matrix.sh
+
+Transcript 1: make check-matrix on the current tree, exit 0
+-----------------------------------------------------------
+
+Command and full output, stdout and stderr together, from /home/liskov/work/repos/naijaocr:
+
+    $ make check-matrix
+    scripts/check_pillow_matrix.sh
+    repository  : /home/liskov/work/repos/naijaocr
+    HEAD        : 15c9604
+    make target : make[1]: Entering directory '/home/liskov/work/repos/naijaocr'
+
+    ===== system run =====
+    interpreter : /usr/bin/python3 3.12.3
+    Pillow      : Pillow 10.2.0
+    command     : make check PYTHON=/usr/bin/python3
+    started     : 2026-12-09T00:14:17+01:00
+
+    make[1]: Entering directory '/home/liskov/work/repos/naijaocr'
+    /usr/bin/python3 -m unittest tests/test_record_schema.py tests/test_reader_extract.py tests/test_image_budget.py tests/test_hostile_fixtures.py tests/test_web_http.py tests/test_web_error_keys.py
+    ............127.0.0.1 - - [09/Dec/2026 00:14:17] "POST /extract HTTP/1.1" 413 212
+    .127.0.0.1 - - [09/Dec/2026 00:14:18] "POST /extract HTTP/1.1" 413 212
+    127.0.0.1 - - [09/Dec/2026 00:14:18] "POST /extract HTTP/1.1" 413 303
+    127.0.0.1 - - [09/Dec/2026 00:14:18] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:14:18] "POST /extract HTTP/1.1" 400 89
+    .127.0.0.1 - - [09/Dec/2026 00:14:19] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:14:19] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:14:19] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:14:20] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:14:20] "POST /extract HTTP/1.1" 400 89
+    ....127.0.0.1 - - [09/Dec/2026 00:14:21] "POST /extract HTTP/1.1" 413 82
+    .127.0.0.1 - - [09/Dec/2026 00:14:21] "POST /extract HTTP/1.1" 422 116
+    .127.0.0.1 - - [09/Dec/2026 00:14:22] "POST /extract HTTP/1.1" 422 164
+    .127.0.0.1 - - [09/Dec/2026 00:14:22] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:14:23] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:14:23] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:14:24] "POST /extract HTTP/1.1" 413 81
+    .......127.0.0.1 - - [09/Dec/2026 00:14:24] "POST /extract HTTP/1.1" 422 164
+    .127.0.0.1 - - [09/Dec/2026 00:14:25] "POST /extract HTTP/1.1" 422 116
+    .127.0.0.1 - - [09/Dec/2026 00:14:25] "POST /extract HTTP/1.1" 422 145
+    .127.0.0.1 - - [09/Dec/2026 00:14:26] "POST /extract HTTP/1.1" 422 150
+    .
+    ----------------------------------------------------------------------
+    Ran 36 tests in 8.544s
+
+    OK
+    make[1]: Leaving directory '/home/liskov/work/repos/naijaocr'
+
+    ----- system run finished: exit 0 at 2026-12-09T00:14:26+01:00 -----
+
+    ===== venv run =====
+    interpreter : /opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3 3.14.9
+    Pillow      : Pillow 13.0.0
+    command     : make check PYTHON=/opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3
+    started     : 2026-12-09T00:14:26+01:00
+
+    make[1]: Entering directory '/home/liskov/work/repos/naijaocr'
+    /opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3 -m unittest tests/test_record_schema.py tests/test_reader_extract.py tests/test_image_budget.py tests/test_hostile_fixtures.py tests/test_web_http.py tests/test_web_error_keys.py
+    ............127.0.0.1 - - [09/Dec/2026 00:14:26] "POST /extract HTTP/1.1" 413 212
+    .127.0.0.1 - - [09/Dec/2026 00:14:27] "POST /extract HTTP/1.1" 413 212
+    127.0.0.1 - - [09/Dec/2026 00:14:27] "POST /extract HTTP/1.1" 413 303
+    127.0.0.1 - - [09/Dec/2026 00:14:27] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:14:27] "POST /extract HTTP/1.1" 400 89
+    .127.0.0.1 - - [09/Dec/2026 00:14:27] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:14:28] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:14:28] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:14:29] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:14:29] "POST /extract HTTP/1.1" 400 89
+    ....127.0.0.1 - - [09/Dec/2026 00:14:29] "POST /extract HTTP/1.1" 413 82
+    ./opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 422: 'Unprocessable Content'>
+      _warnings.warn(self.warn_message, ResourceWarning)
+    127.0.0.1 - - [09/Dec/2026 00:14:30] "POST /extract HTTP/1.1" 422 116
+    .127.0.0.1 - - [09/Dec/2026 00:14:30] "POST /extract HTTP/1.1" 422 164
+    .127.0.0.1 - - [09/Dec/2026 00:14:30] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:14:30] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:14:30] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:14:31] "POST /extract HTTP/1.1" 413 81
+    .......127.0.0.1 - - [09/Dec/2026 00:14:31] "POST /extract HTTP/1.1" 422 164
+    .127.0.0.1 - - [09/Dec/2026 00:14:31] "POST /extract HTTP/1.1" 422 116
+    .127.0.0.1 - - [09/Dec/2026 00:14:31] "POST /extract HTTP/1.1" 422 145
+    .127.0.0.1 - - [09/Dec/2026 00:14:31] "POST /extract HTTP/1.1" 422 150
+    .
+    ----------------------------------------------------------------------
+    Ran 36 tests in 4.981s
+
+    OK
+    make[1]: Leaving directory '/home/liskov/work/repos/naijaocr'
+
+    ----- venv run finished: exit 0 at 2026-12-09T00:14:31+01:00 -----
+
+    ===== matrix =====
+    run     make exit interpreter, version, Pillow
+    system  0         /usr/bin/python3 3.12.3 Pillow 10.2.0 (ok)
+    venv    0         /opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3 3.14.9 Pillow 13.0.0 (ok)
+
+    RESULT: green on both interpreters.
+    $ echo $?
+    0
+
+Transcript 2: make check on the current tree, exit 0
+----------------------------------------------------
+
+Command and full output, separate from the matrix run:
+
+    $ make check
+    python3 -m unittest tests/test_record_schema.py tests/test_reader_extract.py tests/test_image_budget.py tests/test_hostile_fixtures.py tests/test_web_http.py tests/test_web_error_keys.py
+    ............127.0.0.1 - - [09/Dec/2026 00:14:35] "POST /extract HTTP/1.1" 413 212
+    .127.0.0.1 - - [09/Dec/2026 00:14:36] "POST /extract HTTP/1.1" 413 212
+    127.0.0.1 - - [09/Dec/2026 00:14:36] "POST /extract HTTP/1.1" 413 303
+    127.0.0.1 - - [09/Dec/2026 00:14:36] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:14:36] "POST /extract HTTP/1.1" 400 89
+    .127.0.0.1 - - [09/Dec/2026 00:14:36] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:14:37] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:14:37] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:14:38] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:14:38] "POST /extract HTTP/1.1" 400 89
+    ....127.0.0.1 - - [09/Dec/2026 00:14:39] "POST /extract HTTP/1.1" 413 82
+    .127.0.0.1 - - [09/Dec/2026 00:14:39] "POST /extract HTTP/1.1" 422 116
+    /opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 422: 'Unprocessable Content'>
+      _warnings.warn(self.warn_message, ResourceWarning)
+    .127.0.0.1 - - [09/Dec/2026 00:14:39] "POST /extract HTTP/1.1" 422 164
+    .127.0.0.1 - - [09/Dec/2026 00:14:39] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:14:40] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:14:40] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:14:40] "POST /extract HTTP/1.1" 413 81
+    .......127.0.0.1 - - [09/Dec/2026 00:14:41] "POST /extract HTTP/1.1" 422 164
+    .127.0.0.1 - - [09/Dec/2026 00:14:42] "POST /extract HTTP/1.1" 422 116
+    .127.0.0.1 - - [09/Dec/2026 00:14:42] "POST /extract HTTP/1.1" 422 145
+    .127.0.0.1 - - [09/Dec/2026 00:14:43] "POST /extract HTTP/1.1" 422 150
+    .
+    ----------------------------------------------------------------------
+    Ran 36 tests in 8.044s
+
+    OK
+    $ echo $?
+    0
+
+Transcript 3: scratch copy with the whole pipeline.py at pre-6555397, make check-matrix exit 2
+---------------------------------------------------------------------------------------------
+
+The scratch copy is a byte copy of the working tree. `reader/pipeline.py` is replaced with
+the file as it stood at 6555397^ (the last commit before the header parser landed), so the
+module is the literal pre-6555397 `Image.open()` version:
+
+    $ cp -a /home/liskov/work/repos/naijaocr /home/liskov/.hermes/cache/scratch/t422-neg
+    $ cd /home/liskov/.hermes/cache/scratch/t422-neg
+    $ git show 6555397^:reader/pipeline.py > reader/pipeline.py
+    $ grep -n "Image.open" reader/pipeline.py
+    118:        with Image.open(path) as image:
+
+That file predates the `IMAGE_HEADER_UNREADABLE` export this branch's tests import, so the
+five contract modules fail to import on both interpreters. The matrix still returns red,
+which is what the target must do; the next transcript isolates the Pillow-specific failure
+so this one is not the only evidence. Command and full output:
+
+    $ make check-matrix
+    scripts/check_pillow_matrix.sh
+    repository  : /home/liskov/.hermes/cache/scratch/t422-neg
+    HEAD        : 15c9604
+    make target : make[1]: Entering directory '/home/liskov/.hermes/cache/scratch/t422-neg'
+
+    ===== system run =====
+    interpreter : /usr/bin/python3 3.12.3
+    Pillow      : Pillow 10.2.0
+    command     : make check PYTHON=/usr/bin/python3
+    started     : 2026-12-09T00:14:49+01:00
+
+    make[1]: Entering directory '/home/liskov/.hermes/cache/scratch/t422-neg'
+    /usr/bin/python3 -m unittest tests/test_record_schema.py tests/test_reader_extract.py tests/test_image_budget.py tests/test_hostile_fixtures.py tests/test_web_http.py tests/test_web_error_keys.py
+    .....EEEEE
+    ======================================================================
+    ERROR: test_reader_extract (unittest.loader._FailedTest.test_reader_extract)
+    ----------------------------------------------------------------------
+    ImportError: Failed to import test module: test_reader_extract
+    Traceback (most recent call last):
+      File "/usr/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
+        module = __import__(module_name)
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/tests/test_reader_extract.py", line 26, in <module>
+        from reader import extract  # noqa: E402
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/reader/__init__.py", line 3, in <module>
+        from .pipeline import (
+    ImportError: cannot import name 'IMAGE_HEADER_UNREADABLE' from 'reader.pipeline' (/home/liskov/.hermes/cache/scratch/t422-neg/reader/pipeline.py)
+
+
+    ======================================================================
+    ERROR: test_image_budget (unittest.loader._FailedTest.test_image_budget)
+    ----------------------------------------------------------------------
+    ImportError: Failed to import test module: test_image_budget
+    Traceback (most recent call last):
+      File "/usr/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
+        module = __import__(module_name)
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/tests/test_image_budget.py", line 46, in <module>
+        from reader import (  # noqa: E402
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/reader/__init__.py", line 3, in <module>
+        from .pipeline import (
+    ImportError: cannot import name 'IMAGE_HEADER_UNREADABLE' from 'reader.pipeline' (/home/liskov/.hermes/cache/scratch/t422-neg/reader/pipeline.py)
+
+
+    ======================================================================
+    ERROR: test_hostile_fixtures (unittest.loader._FailedTest.test_hostile_fixtures)
+    ----------------------------------------------------------------------
+    ImportError: Failed to import test module: test_hostile_fixtures
+    Traceback (most recent call last):
+      File "/usr/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
+        module = __import__(module_name)
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/tests/test_hostile_fixtures.py", line 41, in <module>
+        from reader import IMAGE_TOO_LARGE, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE  # noqa: E402
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/reader/__init__.py", line 3, in <module>
+        from .pipeline import (
+    ImportError: cannot import name 'IMAGE_HEADER_UNREADABLE' from 'reader.pipeline' (/home/liskov/.hermes/cache/scratch/t422-neg/reader/pipeline.py)
+
+
+    ======================================================================
+    ERROR: test_web_http (unittest.loader._FailedTest.test_web_http)
+    ----------------------------------------------------------------------
+    ImportError: Failed to import test module: test_web_http
+    Traceback (most recent call last):
+      File "/usr/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
+        module = __import__(module_name)
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/tests/test_web_http.py", line 71, in <module>
+        from reader import stub_extract  # noqa: E402
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/reader/__init__.py", line 3, in <module>
+        from .pipeline import (
+    ImportError: cannot import name 'IMAGE_HEADER_UNREADABLE' from 'reader.pipeline' (/home/liskov/.hermes/cache/scratch/t422-neg/reader/pipeline.py)
+
+
+    ======================================================================
+    ERROR: test_web_error_keys (unittest.loader._FailedTest.test_web_error_keys)
+    ----------------------------------------------------------------------
+    ImportError: Failed to import test module: test_web_error_keys
+    Traceback (most recent call last):
+      File "/usr/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
+        module = __import__(module_name)
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/tests/test_web_error_keys.py", line 37, in <module>
+        from web.service import make_app  # noqa: E402
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/web/__init__.py", line 3, in <module>
+        from .service import MAX_UPLOAD_BYTES, ROUTE, make_app, serve
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/web/service.py", line 61, in <module>
+        from reader import ImageHeaderUnreadable, ImagePixelBudgetExceeded, MAX_IMAGE_PIXELS
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/reader/__init__.py", line 3, in <module>
+        from .pipeline import (
+    ImportError: cannot import name 'IMAGE_HEADER_UNREADABLE' from 'reader.pipeline' (/home/liskov/.hermes/cache/scratch/t422-neg/reader/pipeline.py)
+
+
+    ----------------------------------------------------------------------
+    Ran 10 tests in 0.021s
+
+    FAILED (errors=5)
+    make[1]: *** [Makefile:21: check] Error 1
+    make[1]: Leaving directory '/home/liskov/.hermes/cache/scratch/t422-neg'
+
+    ----- system run finished: exit 2 at 2026-12-09T00:14:49+01:00 -----
+
+    ===== venv run =====
+    interpreter : /opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3 3.14.9
+    Pillow      : Pillow 13.0.0
+    command     : make check PYTHON=/opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3
+    started     : 2026-12-09T00:14:49+01:00
+
+    make[1]: Entering directory '/home/liskov/.hermes/cache/scratch/t422-neg'
+    /opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3 -m unittest tests/test_record_schema.py tests/test_reader_extract.py tests/test_image_budget.py tests/test_hostile_fixtures.py tests/test_web_http.py tests/test_web_error_keys.py
+    .....EEEEE
+    ======================================================================
+    ERROR: test_reader_extract (unittest.loader._FailedTest.test_reader_extract)
+    ----------------------------------------------------------------------
+    ImportError: Failed to import test module: test_reader_extract
+    Traceback (most recent call last):
+      File "/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/unittest/loader.py", line 141, in loadTestsFromName
+        module = __import__(module_name)
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/tests/test_reader_extract.py", line 26, in <module>
+        from reader import extract  # noqa: E402
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/reader/__init__.py", line 3, in <module>
+        from .pipeline import (
+        ...<15 lines>...
+        )
+    ImportError: cannot import name 'IMAGE_HEADER_UNREADABLE' from 'reader.pipeline' (/home/liskov/.hermes/cache/scratch/t422-neg/reader/pipeline.py)
+
+
+    ======================================================================
+    ERROR: test_image_budget (unittest.loader._FailedTest.test_image_budget)
+    ----------------------------------------------------------------------
+    ImportError: Failed to import test module: test_image_budget
+    Traceback (most recent call last):
+      File "/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/unittest/loader.py", line 141, in loadTestsFromName
+        module = __import__(module_name)
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/tests/test_image_budget.py", line 46, in <module>
+        from reader import (  # noqa: E402
+        ...<10 lines>...
+        )
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/reader/__init__.py", line 3, in <module>
+        from .pipeline import (
+        ...<15 lines>...
+        )
+    ImportError: cannot import name 'IMAGE_HEADER_UNREADABLE' from 'reader.pipeline' (/home/liskov/.hermes/cache/scratch/t422-neg/reader/pipeline.py)
+
+
+    ======================================================================
+    ERROR: test_hostile_fixtures (unittest.loader._FailedTest.test_hostile_fixtures)
+    ----------------------------------------------------------------------
+    ImportError: Failed to import test module: test_hostile_fixtures
+    Traceback (most recent call last):
+      File "/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/unittest/loader.py", line 141, in loadTestsFromName
+        module = __import__(module_name)
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/tests/test_hostile_fixtures.py", line 41, in <module>
+        from reader import IMAGE_TOO_LARGE, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE  # noqa: E402
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/reader/__init__.py", line 3, in <module>
+        from .pipeline import (
+        ...<15 lines>...
+        )
+    ImportError: cannot import name 'IMAGE_HEADER_UNREADABLE' from 'reader.pipeline' (/home/liskov/.hermes/cache/scratch/t422-neg/reader/pipeline.py)
+
+
+    ======================================================================
+    ERROR: test_web_http (unittest.loader._FailedTest.test_web_http)
+    ----------------------------------------------------------------------
+    ImportError: Failed to import test module: test_web_http
+    Traceback (most recent call last):
+      File "/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/unittest/loader.py", line 141, in loadTestsFromName
+        module = __import__(module_name)
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/tests/test_web_http.py", line 71, in <module>
+        from reader import stub_extract  # noqa: E402
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/reader/__init__.py", line 3, in <module>
+        from .pipeline import (
+        ...<15 lines>...
+        )
+    ImportError: cannot import name 'IMAGE_HEADER_UNREADABLE' from 'reader.pipeline' (/home/liskov/.hermes/cache/scratch/t422-neg/reader/pipeline.py)
+
+
+    ======================================================================
+    ERROR: test_web_error_keys (unittest.loader._FailedTest.test_web_error_keys)
+    ----------------------------------------------------------------------
+    ImportError: Failed to import test module: test_web_error_keys
+    Traceback (most recent call last):
+      File "/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/unittest/loader.py", line 141, in loadTestsFromName
+        module = __import__(module_name)
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/tests/test_web_error_keys.py", line 37, in <module>
+        from web.service import make_app  # noqa: E402
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/web/__init__.py", line 3, in <module>
+        from .service import MAX_UPLOAD_BYTES, ROUTE, make_app, serve
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/web/service.py", line 61, in <module>
+        from reader import ImageHeaderUnreadable, ImagePixelBudgetExceeded, MAX_IMAGE_PIXELS
+      File "/home/liskov/.hermes/cache/scratch/t422-neg/reader/__init__.py", line 3, in <module>
+        from .pipeline import (
+        ...<15 lines>...
+        )
+    ImportError: cannot import name 'IMAGE_HEADER_UNREADABLE' from 'reader.pipeline' (/home/liskov/.hermes/cache/scratch/t422-neg/reader/pipeline.py)
+
+
+    ----------------------------------------------------------------------
+    Ran 10 tests in 0.035s
+
+    FAILED (errors=5)
+    make[1]: *** [Makefile:21: check] Error 1
+    make[1]: Leaving directory '/home/liskov/.hermes/cache/scratch/t422-neg'
+
+    ----- venv run finished: exit 2 at 2026-12-09T00:14:50+01:00 -----
+
+    ===== matrix =====
+    run     make exit interpreter, version, Pillow
+    system  2         /usr/bin/python3 3.12.3 Pillow 10.2.0 (fail)
+    venv    2         /opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3 3.14.9 Pillow 13.0.0 (fail)
+
+    RESULT: red. at least one interpreter fails make check.
+    make: *** [Makefile:28: check-matrix] Error 1
+    $ echo $?
+    2
+
+Make exits 2 because the recipe failed. The script's own exit code in this copy is 1:
+
+    $ scripts/check_pillow_matrix.sh >/dev/null 2>&1; echo $?
+    1
+
+Transcript 4: supporting, the Image.open() guard alone, 3.12.3 red and 3.14.9 green
+-----------------------------------------------------------------------------------
+
+A second scratch copy keeps the current module and replaces only `image_header_size()`
+with its pre-6555397 body: `Image.open()`, `image.size`, `UnidentifiedImageError` mapped
+to None, and `Image.MAX_IMAGE_PIXELS = None`. The copy imports, so the only difference
+under test is how the dimensions are obtained. `git diff` in that copy:
+
+    diff --git a/reader/pipeline.py b/reader/pipeline.py
+    index 7c0bad0..488383a 100644
+    --- a/reader/pipeline.py
+    +++ b/reader/pipeline.py
+    @@ -30,6 +30,7 @@ from pathlib import Path
+     from typing import Any, Callable, Mapping
+     
+     from jsonschema import Draft202012Validator
+    +from PIL import Image, UnidentifiedImageError
+     
+     ROOT = Path(__file__).resolve().parents[1]
+     SCHEMA_PATH = ROOT / "schema" / "record.schema.json"
+    @@ -47,6 +48,10 @@ MAX_IMAGE_SIDE = 20_000
+     # which is the upload body limit, so a client can tell a big request from a big image.
+     IMAGE_TOO_LARGE = "image_too_large"
+     
+    +# Pillow's own decompression-bomb heuristic is turned off so that one explicit budget
+    +# decides, exactly as before 6555397.
+    +Image.MAX_IMAGE_PIXELS = None
+    +
+     # The error key for a body whose header this module cannot parse at all. It is distinct
+     # from `image_too_large`: that one means a header was read and is over the budget, this
+     # one means there are no dimensions to compare. The HTTP layer answers 415 with it.
+    @@ -194,21 +199,19 @@ def _jpeg_size(data: bytes) -> tuple[int, int] | None:
+     
+     
+     def image_header_size(image_path: str | Path) -> tuple[int, int] | None:
+    -    """Return `(width, height)` parsed from the file's header, or None if it has none.
+    +    """Return `(width, height)` from the header alone, or None if it is not an image.
+     
+    -    At most `MAX_HEADER_BYTES` of the file are read and nothing is decoded: a PNG is
+    -    answered from its `IHDR`, a JPEG from its `SOFn`. None means the bytes are not one of
+    -    those two containers, or the frame header is not inside the window; it declares no
+    -    pixel count, and `check_pixel_budget()` refuses it rather than letting it through.
+    +    Pillow parses the file header to answer this. `.load()` is never called, so no pixel
+    +    data is decoded. A file Pillow cannot identify returns None: it declares no pixel
+    +    count, so there is nothing for the budget to bound, and the caller decides what to
+    +    do with it.
+         """
+         path = Path(image_path)
+    -    with path.open("rb") as handle:
+    -        data = handle.read(MAX_HEADER_BYTES)
+    -    for parse in (_png_size, _jpeg_size):
+    -        size = parse(data)
+    -        if size is not None:
+    -            return size
+    -    return None
+    +    try:
+    +        with Image.open(path) as image:
+    +            return image.size
+    +    except UnidentifiedImageError:
+    +        return None
+     
+     
+     def check_pixel_budget(image_path: str | Path) -> tuple[int, int]:
+
+Command and full output, from /home/liskov/.hermes/cache/scratch/t422-red-guard:
+
+    $ make check-matrix
+    scripts/check_pillow_matrix.sh
+    repository  : /home/liskov/.hermes/cache/scratch/t422-red-guard
+    HEAD        : 15c9604
+    make target : make[1]: Entering directory '/home/liskov/.hermes/cache/scratch/t422-red-guard'
+
+    ===== system run =====
+    interpreter : /usr/bin/python3 3.12.3
+    Pillow      : Pillow 10.2.0
+    command     : make check PYTHON=/usr/bin/python3
+    started     : 2026-12-09T00:15:09+01:00
+
+    make[1]: Entering directory '/home/liskov/.hermes/cache/scratch/t422-red-guard'
+    /usr/bin/python3 -m unittest tests/test_record_schema.py tests/test_reader_extract.py tests/test_image_budget.py tests/test_hostile_fixtures.py tests/test_web_http.py tests/test_web_error_keys.py
+    ........F...127.0.0.1 - - [09/Dec/2026 00:15:10] "POST /extract HTTP/1.1" 413 212
+    .127.0.0.1 - - [09/Dec/2026 00:15:10] "POST /extract HTTP/1.1" 413 212
+    127.0.0.1 - - [09/Dec/2026 00:15:10] "POST /extract HTTP/1.1" 415 136
+    F127.0.0.1 - - [09/Dec/2026 00:15:10] "POST /extract HTTP/1.1" 200 1122
+    127.0.0.1 - - [09/Dec/2026 00:15:11] "POST /extract HTTP/1.1" 400 89
+    .127.0.0.1 - - [09/Dec/2026 00:15:11] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:15:11] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:15:12] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:15:12] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:15:12] "POST /extract HTTP/1.1" 400 89
+    ....127.0.0.1 - - [09/Dec/2026 00:15:13] "POST /extract HTTP/1.1" 413 82
+    .127.0.0.1 - - [09/Dec/2026 00:15:13] "POST /extract HTTP/1.1" 422 116
+    .127.0.0.1 - - [09/Dec/2026 00:15:14] "POST /extract HTTP/1.1" 422 164
+    .127.0.0.1 - - [09/Dec/2026 00:15:14] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:15:15] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:15:15] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:15:15] "POST /extract HTTP/1.1" 413 81
+    .......127.0.0.1 - - [09/Dec/2026 00:15:16] "POST /extract HTTP/1.1" 422 164
+    .127.0.0.1 - - [09/Dec/2026 00:15:16] "POST /extract HTTP/1.1" 422 116
+    .127.0.0.1 - - [09/Dec/2026 00:15:17] "POST /extract HTTP/1.1" 422 145
+    .127.0.0.1 - - [09/Dec/2026 00:15:17] "POST /extract HTTP/1.1" 422 150
+    .
+    ======================================================================
+    FAIL: test_a_body_without_a_parseable_header_is_refused_not_passed_on (tests.test_image_budget.PixelBudgetTest.test_a_body_without_a_parseable_header_is_refused_not_passed_on)
+    ----------------------------------------------------------------------
+    Traceback (most recent call last):
+      File "/home/liskov/.hermes/cache/scratch/t422-red-guard/tests/test_image_budget.py", line 196, in test_a_body_without_a_parseable_header_is_refused_not_passed_on
+        self.assertEqual((30000, 30000), image_header_size(jpeg))
+    AssertionError: (30000, 30000) != None
+
+    ======================================================================
+    FAIL: test_every_hostile_fixture_is_answered_from_fixtures_hostile (tests.test_hostile_fixtures.HostileFixtureRouteTest.test_every_hostile_fixture_is_answered_from_fixtures_hostile) (fixture='jpeg_30000x30000_header.jpg')
+    ----------------------------------------------------------------------
+    Traceback (most recent call last):
+      File "/home/liskov/.hermes/cache/scratch/t422-red-guard/tests/test_hostile_fixtures.py", line 136, in test_every_hostile_fixture_is_answered_from_fixtures_hostile
+        self.assertEqual(status, code, f"{name}: unexpected status")
+    AssertionError: 413 != 415 : jpeg_30000x30000_header.jpg: unexpected status
+
+    ----------------------------------------------------------------------
+    Ran 36 tests in 8.363s
+
+    FAILED (failures=2)
+    make[1]: *** [Makefile:21: check] Error 1
+    make[1]: Leaving directory '/home/liskov/.hermes/cache/scratch/t422-red-guard'
+
+    ----- system run finished: exit 2 at 2026-12-09T00:15:18+01:00 -----
+
+    ===== venv run =====
+    interpreter : /opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3 3.14.9
+    Pillow      : Pillow 13.0.0
+    command     : make check PYTHON=/opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3
+    started     : 2026-12-09T00:15:18+01:00
+
+    make[1]: Entering directory '/home/liskov/.hermes/cache/scratch/t422-red-guard'
+    /opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3 -m unittest tests/test_record_schema.py tests/test_reader_extract.py tests/test_image_budget.py tests/test_hostile_fixtures.py tests/test_web_http.py tests/test_web_error_keys.py
+    ............127.0.0.1 - - [09/Dec/2026 00:15:19] "POST /extract HTTP/1.1" 413 212
+    .127.0.0.1 - - [09/Dec/2026 00:15:20] "POST /extract HTTP/1.1" 413 212
+    127.0.0.1 - - [09/Dec/2026 00:15:20] "POST /extract HTTP/1.1" 413 303
+    127.0.0.1 - - [09/Dec/2026 00:15:20] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:15:20] "POST /extract HTTP/1.1" 400 89
+    .127.0.0.1 - - [09/Dec/2026 00:15:20] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:15:20] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:15:20] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:15:20] "POST /extract HTTP/1.1" 400 89
+    127.0.0.1 - - [09/Dec/2026 00:15:21] "POST /extract HTTP/1.1" 400 89
+    ....127.0.0.1 - - [09/Dec/2026 00:15:21] "POST /extract HTTP/1.1" 413 82
+    .127.0.0.1 - - [09/Dec/2026 00:15:22] "POST /extract HTTP/1.1" 422 116
+    /opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 422: 'Unprocessable Content'>
+      _warnings.warn(self.warn_message, ResourceWarning)
+    .127.0.0.1 - - [09/Dec/2026 00:15:22] "POST /extract HTTP/1.1" 422 164
+    .127.0.0.1 - - [09/Dec/2026 00:15:23] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:15:23] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:15:24] "POST /extract HTTP/1.1" 200 1122
+    .127.0.0.1 - - [09/Dec/2026 00:15:24] "POST /extract HTTP/1.1" 413 81
+    .......127.0.0.1 - - [09/Dec/2026 00:15:24] "POST /extract HTTP/1.1" 422 164
+    .127.0.0.1 - - [09/Dec/2026 00:15:25] "POST /extract HTTP/1.1" 422 116
+    .127.0.0.1 - - [09/Dec/2026 00:15:25] "POST /extract HTTP/1.1" 422 145
+    .127.0.0.1 - - [09/Dec/2026 00:15:25] "POST /extract HTTP/1.1" 422 150
+    .
+    ----------------------------------------------------------------------
+    Ran 36 tests in 7.156s
+
+    OK
+    make[1]: Leaving directory '/home/liskov/.hermes/cache/scratch/t422-red-guard'
+
+    ----- venv run finished: exit 0 at 2026-12-09T00:15:26+01:00 -----
+
+    ===== matrix =====
+    run     make exit interpreter, version, Pillow
+    system  2         /usr/bin/python3 3.12.3 Pillow 10.2.0 (fail)
+    venv    0         /opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3 3.14.9 Pillow 13.0.0 (ok)
+
+    RESULT: red. at least one interpreter fails make check.
+    make: *** [Makefile:28: check-matrix] Error 1
+    $ echo $?
+    2
+
+The script's own exit code is 1, as above. The system run fails on
+`jpeg_30000x30000_header.jpg` because Pillow 10.2.0 cannot identify that header-only JPEG,
+the old code returns None, and the 900,000,000 px body is passed on instead of refused.
+Pillow 13.0.0 identifies it and the venv run stays green, which is why the pair is the
+proof and a single run is not.
+
+What is verified
+----------------
+
+- The `check-matrix` target exists and invokes `scripts/check_pillow_matrix.sh`; `make -n`
+  shows the invocation.
+- `make check-matrix` exits 0 on the current tree, with both interpreters green and 36
+  tests OK under each.
+- `make check` exits 0 and its 21-line Makefile block is byte-identical to 15c9604.
+- `make check-matrix` exits 2 on a scratch copy with the literal pre-6555397
+  `reader/pipeline.py`, and exits 2 on a guard-only revert where 3.12.3 fails two tests and
+  3.14.9 passes.
+- Nothing outside the repository was touched: the two scratch copies are under
+  /home/liskov/.hermes/cache/scratch/, and the repository has no remote.
+
+What remains
+------------
+
+Nothing for this ticket. The Makefile change and this report are committed locally; there
+is no push and no deploy.
+
+Blockers
+--------
+
+None.
