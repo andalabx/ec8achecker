@@ -15,9 +15,10 @@ itself, so what a client receives is what `schema/record.schema.json` describes.
          http://127.0.0.1:8000/extract
 
 Responses: `200` with the record; `422` when the record the extractor produced breaks the
-contract, carrying `error`, the failing `path` and the schema's `message`; `400` when the body
-has no `image` file part or the part is empty; `415` when the body is not multipart; `413` over
-20 MiB; `405` for a method other than POST; `404` for any other path.
+contract, carrying `error`, `field` naming the offending property (for a missing required
+property, the name of the absent key), the failing `path` and the schema's `message`; `400`
+when the body has no `image` file part or the part is empty; `415` when the body is not
+multipart; `413` over 20 MiB; `405` for a method other than POST; `404` for any other path.
 
 The route is a plain WSGI callable built by `make_app(extractor=...)`. `extractor` is the
 reader's own seam and is passed straight to `reader.extract`, which is how the 422 test injects

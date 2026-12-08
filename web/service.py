@@ -7,8 +7,11 @@ shape `schema/record.schema.json` describes.
 
 A record that breaks the contract is refused by `extract` with
 `jsonschema.exceptions.ValidationError` before it reaches the route; the route turns that
-into 422 and names the failing path. Nothing is coerced, repaired or returned partly
-checked. The image bytes are never read as pixels here and no model is called.
+into 422, names the failing field and the path inside the record. A missing required
+property has no path of its own, so the field name is read from the schema's `required`
+list and `path` stops at the object that lacks it. Nothing is coerced, repaired or
+returned partly checked. The image bytes are never read as pixels here and no model is
+called.
 
 Standard library only. The route is a plain WSGI callable, multipart parsing is
 `email.parser`, and `wsgiref.simple_server` is the development server. That keeps the
@@ -20,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from collections.abc import Mapping
 from email import policy
 from email.parser import BytesParser
 
@@ -67,6 +71,22 @@ def _uploaded_file(content_type, body):
             continue
         payload = part.get_payload(decode=True)
         return payload if isinstance(payload, bytes) else None
+    return None
+
+
+def _failing_field(error):
+    """Name the property a `ValidationError` is about, or None if it is the record itself.
+
+    A missing required property is absent from the instance, so `absolute_path` stops at
+    the object that lacks it and the name is only in the schema's `required` list. For
+    every other error the last step of the path is the responsible property.
+    """
+    if error.validator == "required" and isinstance(error.instance, Mapping):
+        for name in error.validator_value:
+            if name not in error.instance:
+                return name
+    if error.absolute_path:
+        return str(error.absolute_path[-1])
     return None
 
 
@@ -143,6 +163,7 @@ def make_app(*, extractor=stub_extract):
                 "422 Unprocessable Content",
                 {
                     "error": "record_failed_contract",
+                    "field": _failing_field(error),
                     "path": [str(key) for key in error.absolute_path],
                     "message": error.message,
                 },

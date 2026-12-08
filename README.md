@@ -46,15 +46,16 @@ truth.
 
 ## Tests
 
-Three files, nine tests. `tests/test_record_schema.py` validates `fixtures/sample_record.json`
+Three files, eleven tests. `tests/test_record_schema.py` validates `fixtures/sample_record.json`
 against the schema, asserts that seventeen deliberately wrong fields are rejected, and checks
 that the fixture's arithmetic is self-consistent so the `checks` block cannot lie.
 `tests/test_reader_extract.py` calls `reader.extract` on `fixtures/sample_sheet_stub.png` and
 asserts the returned record validates, then injects a record with a bad `status` and asserts the
 entry point refuses it with the schema error naming that path. `tests/test_web_http.py` posts a
 multipart body to `POST /extract` over a real socket and asserts a 200 whose body validates
-against the schema, then a 422 when the extractor below the route returns a record the contract
-refuses.
+against the schema, a 422 when the extractor below the route returns a record the contract
+refuses, a 422 naming the missing `field` when a required property is absent, and a 200 for the
+unchanged fixture after that mapping.
 
     python -m pytest -q
     python -m unittest discover -s tests

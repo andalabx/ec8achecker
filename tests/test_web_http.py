@@ -1,11 +1,14 @@
 """Tests for the one HTTP route over `reader.extract`.
 
-Two claims, one test each. First, a multipart upload of the fixture image comes back 200
+Four claims, one test each. First, a multipart upload of the fixture image comes back 200
 with a body that is the record and that an independent validator accepts against
 `schema/record.schema.json`. Second, when the extractor below the route produces a record
-that breaks the contract, the route answers 422 and returns no record.
+that breaks the contract, the route answers 422 and returns no record. Third, a record
+missing a required property is a 4xx whose body names the missing field, since the
+schema's own error for that case carries no path. Fourth, the success path is unchanged by
+that mapping: a valid fixture record still answers 200 with the record itself.
 
-Both tests go over a real socket: `wsgiref.simple_server` on an ephemeral port, a
+All four tests go over a real socket: `wsgiref.simple_server` on an ephemeral port, a
 multipart body assembled in the test, and `urllib.request` on the client side. Calling the
 WSGI callable directly would not exercise multipart framing or the HTTP status line.
 
@@ -125,6 +128,46 @@ class ExtractRouteTest(unittest.TestCase):
         # And the route did hand the upload to the extractor: the bytes it read hash to
         # the bytes posted, so the 200 test above is not green on an unread upload.
         self.assertEqual(hashlib.sha256(self.image).hexdigest(), seen.get("sha256"))
+
+    def test_record_missing_a_required_field_returns_4xx_naming_the_field(self):
+        def missing_field_extractor(image_path):
+            record = copy.deepcopy(self.sample)
+            del record["sheet_id"]
+            return record
+
+        status, body = self.post(
+            missing_field_extractor,
+            multipart_body("image", "sheet.png", self.image),
+            f"multipart/form-data; boundary={BOUNDARY}",
+        )
+
+        self.assertGreaterEqual(status, 400)
+        self.assertLess(status, 500)
+        self.assertEqual("record_failed_contract", body["error"])
+        # A missing key has no location inside the record, so the name has to come from
+        # the schema's `required` list rather than from `path`.
+        self.assertEqual("sheet_id", body["field"])
+        self.assertEqual([], body["path"])
+        self.assertIn("sheet_id", body["message"])
+        # The failing record itself is not in the response: four keys, none a record key.
+        self.assertEqual({"error", "field", "path", "message"}, set(body))
+        # The record the extractor returned really is refused by the contract, so this
+        # 4xx is the schema speaking and not some other branch of the route.
+        broken = copy.deepcopy(self.sample)
+        del broken["sheet_id"]
+        self.assertNotEqual([], list(self.validator.iter_errors(broken)))
+
+    def test_valid_fixture_record_still_returns_200(self):
+        status, body = self.post(
+            stub_extract,
+            multipart_body("image", "sheet.png", self.image),
+            f"multipart/form-data; boundary={BOUNDARY}",
+        )
+
+        self.assertEqual(200, status)
+        self.assertEqual(self.sample, body)
+        # The contract-failure mapping must not leak into a successful response.
+        self.assertNotIn("field", body)
 
 
 if __name__ == "__main__":
