@@ -1,0 +1,30 @@
+{
+  "sheet_id": "024-13-04-006",
+  "image_sha256": "9f2c1d0b7a6e5f4c3b2a1908f7e6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c4",
+  "first_seen": "2026-12-08T12:00:00Z",
+  "status": "COMPLETE",
+  "fields": {
+    "accredited_voters": { "value": 412, "confidence": 0.98, "bbox": [118, 240, 141, 32] },
+    "total_valid": { "value": 398, "confidence": 0.97, "bbox": [118, 812, 141, 32] },
+    "rejected": { "value": 6, "confidence": 0.91, "bbox": [118, 862, 141, 32] },
+    "total_cast": { "value": 404, "confidence": 0.96, "bbox": [118, 912, 141, 32] }
+  },
+  "rows": [
+    { "party": "APC", "votes": 141, "confidence": 0.99, "bbox": [330, 300, 96, 28] },
+    { "party": "PDP", "votes": 120, "confidence": 0.97, "bbox": [330, 340, 96, 28] },
+    { "party": "LP", "votes": 105, "confidence": 0.95, "bbox": [330, 380, 96, 28] },
+    { "party": "NNPP", "votes": 32, "confidence": 0.93, "bbox": [330, 420, 96, 28] }
+  ],
+  "unread_rows": [],
+  "checks": {
+    "rows_sum_matches_total_valid": true,
+    "valid_plus_rejected_matches_cast": true,
+    "cast_within_accredited": true
+  },
+  "provenance": {
+    "model_version": "pp-ocrv6-medium-det+rec-onnx-fp32",
+    "pipeline_version": "0.0.0-skeleton",
+    "reviewer": null,
+    "corrections": []
+  }
+}

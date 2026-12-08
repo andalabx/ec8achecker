@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://naijaocr.ng/schema/record.schema.json",
+  "title": "NaijaOCR sheet record",
+  "description": "One JSON record per result sheet (Form EC8A), frozen from NAIJAOCR_PLAN.md section 4. This schema enforces structure only: required keys, types, ranges and string shapes. Two rules from the plan are deliberately NOT here because base JSON Schema cannot express them: (1) a sheet with an unread row has status INCOMPLETE and returns no total, (2) the three checks booleans must agree with the numbers in the record. Both are enforced by the reader pipeline and asserted in its tests, not by this file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "sheet_id",
+    "image_sha256",
+    "first_seen",
+    "status",
+    "fields",
+    "rows",
+    "unread_rows",
+    "checks",
+    "provenance"
+  ],
+  "properties": {
+    "sheet_id": {
+      "type": "string",
+      "description": "Sheet identifier as printed on the form, three-two-two-three digits.",
+      "pattern": "^[0-9]{3}-[0-9]{2}-[0-9]{2}-[0-9]{3}$"
+    },
+    "image_sha256": {
+      "type": "string",
+      "description": "SHA-256 of the exact bytes at first sight, lowercase hex. Every number in this record traces back to this hash.",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "first_seen": {
+      "type": "string",
+      "description": "UTC instant of first sight, RFC 3339 with a Z suffix. Never a local offset.",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "status": {
+      "enum": ["COMPLETE", "INCOMPLETE", "ARITHMETIC_FAIL"]
+    },
+    "fields": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accredited_voters", "total_valid", "rejected", "total_cast"],
+      "properties": {
+        "accredited_voters": { "$ref": "#/$defs/counted_field" },
+        "total_valid": { "$ref": "#/$defs/counted_field" },
+        "rejected": { "$ref": "#/$defs/counted_field" },
+        "total_cast": { "$ref": "#/$defs/counted_field" }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "description": "One entry per party row that was read.",
+      "items": { "$ref": "#/$defs/party_row" }
+    },
+    "unread_rows": {
+      "type": "array",
+      "description": "Rows that could not be read. An entry here forces status INCOMPLETE and no total.",
+      "items": { "$ref": "#/$defs/unread_row" }
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rows_sum_matches_total_valid",
+        "valid_plus_rejected_matches_cast",
+        "cast_within_accredited"
+      ],
+      "properties": {
+        "rows_sum_matches_total_valid": { "type": "boolean" },
+        "valid_plus_rejected_matches_cast": { "type": "boolean" },
+        "cast_within_accredited": { "type": "boolean" }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_version", "pipeline_version", "reviewer", "corrections"],
+      "properties": {
+        "model_version": { "type": "string", "minLength": 1 },
+        "pipeline_version": { "type": "string", "minLength": 1 },
+        "reviewer": {
+          "type": ["string", "null"],
+          "description": "Null until a human has reviewed the sheet."
+        },
+        "corrections": {
+          "type": "array",
+          "description": "Append-only correction log. Entry shape is not frozen yet, so items are unconstrained objects.",
+          "items": { "type": "object" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "bbox": {
+      "type": "array",
+      "description": "Pixel box on the source image: x, y, width, height.",
+      "items": { "type": "integer", "minimum": 0 },
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "counted_field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "confidence", "bbox"],
+      "properties": {
+        "value": { "type": "integer", "minimum": 0 },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "bbox": { "$ref": "#/$defs/bbox" }
+      }
+    },
+    "party_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["party", "votes", "confidence", "bbox"],
+      "properties": {
+        "party": {
+          "type": "string",
+          "description": "Party abbreviation as printed on the sheet.",
+          "pattern": "^[A-Z][A-Z0-9-]{1,11}$"
+        },
+        "votes": { "type": "integer", "minimum": 0 },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "bbox": { "$ref": "#/$defs/bbox" }
+      }
+    },
+    "unread_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["position", "confidence", "bbox"],
+      "properties": {
+        "position": {
+          "type": "integer",
+          "description": "Row number on the sheet, one-based.",
+          "minimum": 1
+        },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "bbox": { "$ref": "#/$defs/bbox" }
+      }
+    }
+  }
+}
