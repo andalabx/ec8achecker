@@ -2,8 +2,9 @@
 
 Open reader and verification layer for Nigerian election result sheets (Form EC8A), with a
 public benchmark. This repository is the monorepo. The frozen JSON record contract and the
-reader's single entry point exist, backed by a stub extractor; there is no OCR, no UI, no
-upload path and no model call in the tree.
+reader's single entry point exist, backed by a stub extractor; there is no OCR, no UI and no
+model call in the tree. The only HTTP surface is one route, `POST /extract`, in
+`web/service.py`, which posts an image and returns the record the reader validated.
 
 Source of truth for scope: `docs/NAIJAOCR_PLAN.md` in the AndaLabX agents repo.
 
@@ -15,11 +16,13 @@ Source of truth for scope: `docs/NAIJAOCR_PLAN.md` in the AndaLabX agents repo.
     model/      model cards, bake-off configs, conversion notes (Pierce)
     schema/     record.schema.json, the output contract from plan section 4
     fixtures/   hand-written records and one generated placeholder image, used by tests
-    tests/      contract tests and entry-point tests
+    tests/      contract, entry-point and route tests
     scripts/    verification and fixture generation helpers
 
-`web/`, `bench/` and `model/` hold a README and nothing else, deliberately. `reader/` holds
-the entry point, its stub extractor and a README stating what the stub does not do.
+`bench/` and `model/` hold a README and nothing else, deliberately. `web/` holds one route
+over the reader entry point and its tests: no page, no form, no JavaScript and no framework.
+`reader/` holds the entry point, its stub extractor and a README stating what the stub does
+not do.
 
 ## The reader
 
@@ -43,23 +46,28 @@ truth.
 
 ## Tests
 
-Two files, seven tests. `tests/test_record_schema.py` validates `fixtures/sample_record.json`
+Three files, nine tests. `tests/test_record_schema.py` validates `fixtures/sample_record.json`
 against the schema, asserts that seventeen deliberately wrong fields are rejected, and checks
 that the fixture's arithmetic is self-consistent so the `checks` block cannot lie.
 `tests/test_reader_extract.py` calls `reader.extract` on `fixtures/sample_sheet_stub.png` and
 asserts the returned record validates, then injects a record with a bad `status` and asserts the
-entry point refuses it with the schema error naming that path.
+entry point refuses it with the schema error naming that path. `tests/test_web_http.py` posts a
+multipart body to `POST /extract` over a real socket and asserts a 200 whose body validates
+against the schema, then a 422 when the extractor below the route returns a record the contract
+refuses.
 
     python -m pytest -q
     python -m unittest discover -s tests
 
 Both commands pass at this commit. Development dependencies are in `requirements-dev.txt`
-(`pytest`, `jsonschema`). `jsonschema` is the reader's only runtime dependency at this commit.
-The tests do not need network access.
+(`pytest`, `jsonschema`). `jsonschema` remains the only runtime dependency: the route in
+`web/service.py` is standard library only (`wsgiref`, `email.parser`), so adding it pulled in no
+package. The tests do not need network access; `tests/test_web_http.py` binds a loopback socket
+on an ephemeral port and closes it.
 
 Note on interpreters: this host's `python3` is 3.14 without pytest, while `python3.12` has
-pytest 9.2. Either works for the suite; the numbers reported in `REVIEW.md` name the
-interpreter used.
+pytest 9.2. Only `python3.12 -m pytest` and `python3.12 -m unittest` run the suite here; the
+numbers reported in `REVIEW.md` name the interpreter used.
 
 ## Scope rules
 

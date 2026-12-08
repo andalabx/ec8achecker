@@ -1,0 +1,131 @@
+"""Tests for the one HTTP route over `reader.extract`.
+
+Two claims, one test each. First, a multipart upload of the fixture image comes back 200
+with a body that is the record and that an independent validator accepts against
+`schema/record.schema.json`. Second, when the extractor below the route produces a record
+that breaks the contract, the route answers 422 and returns no record.
+
+Both tests go over a real socket: `wsgiref.simple_server` on an ephemeral port, a
+multipart body assembled in the test, and `urllib.request` on the client side. Calling the
+WSGI callable directly would not exercise multipart framing or the HTTP status line.
+
+Runnable with `python -m pytest` or `python -m unittest discover -s tests`.
+"""
+
+import copy
+import hashlib
+import json
+import sys
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+from wsgiref.simple_server import make_server
+
+# `reader` and `web` are packages at the repository root, which is not on sys.path when a
+# test runner puts only tests/ there. Add the root explicitly so both runners can import.
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from reader import stub_extract  # noqa: E402
+from web.service import make_app  # noqa: E402
+
+SCHEMA_PATH = ROOT / "schema" / "record.schema.json"
+SAMPLE_PATH = ROOT / "fixtures" / "sample_record.json"
+IMAGE_PATH = ROOT / "fixtures" / "sample_sheet_stub.png"
+BOUNDARY = "----T341boundary"
+
+
+def load(path):
+    with path.open(encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def multipart_body(field, filename, payload):
+    head = (
+        f"--{BOUNDARY}\r\n"
+        f'Content-Disposition: form-data; name="{field}"; filename="{filename}"\r\n'
+        "Content-Type: image/png\r\n\r\n"
+    ).encode("utf-8")
+    return head + payload + f"\r\n--{BOUNDARY}--\r\n".encode("utf-8")
+
+
+class ExtractRouteTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.validator = Draft202012Validator(load(SCHEMA_PATH))
+        cls.sample = load(SAMPLE_PATH)
+        cls.image = IMAGE_PATH.read_bytes()
+
+    def post(self, extractor, body, content_type, path="/extract"):
+        """Serve `app` on an ephemeral port for one request and return (status, payload)."""
+        server = make_server("127.0.0.1", 0, make_app(extractor=extractor))
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{server.server_port}{path}",
+                data=body,
+                headers={"Content-Type": content_type},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    return response.status, json.loads(response.read())
+            except urllib.error.HTTPError as error:
+                return error.code, json.loads(error.read())
+        finally:
+            server.shutdown()
+            server.server_close()
+            worker.join(timeout=5)
+
+    def test_uploaded_image_returns_200_and_a_body_that_validates(self):
+        status, body = self.post(
+            stub_extract,
+            multipart_body("image", "sheet.png", self.image),
+            f"multipart/form-data; boundary={BOUNDARY}",
+        )
+
+        self.assertEqual(200, status)
+        # Validate independently, so deleting the entry point's own check cannot leave
+        # this test green.
+        errors = sorted(self.validator.iter_errors(body), key=lambda e: list(e.path))
+        self.assertEqual([], [f"{list(e.path)}: {e.message}" for e in errors])
+        self.assertIsInstance(body, dict)
+        # The stub extractor behind the route returns the fixture unchanged, so the body
+        # is the fixture. Byte equality also shows the response is not a wrapper.
+        self.assertEqual(self.sample, body)
+
+    def test_record_that_breaks_the_contract_returns_422(self):
+        seen = {}
+
+        def broken_extractor(image_path):
+            seen["sha256"] = hashlib.sha256(Path(image_path).read_bytes()).hexdigest()
+            record = copy.deepcopy(self.sample)
+            record["status"] = "PROBABLY_FINE"
+            return record
+
+        status, body = self.post(
+            broken_extractor,
+            multipart_body("image", "sheet.png", self.image),
+            f"multipart/form-data; boundary={BOUNDARY}",
+        )
+
+        self.assertEqual(422, status)
+        self.assertEqual("record_failed_contract", body["error"])
+        self.assertEqual(["status"], body["path"])
+        self.assertIn("PROBABLY_FINE", body["message"])
+        # The record that failed is not in the response, in any key.
+        self.assertNotIn("fields", body)
+        self.assertNotEqual([], list(self.validator.iter_errors(body)))
+        # And the route did hand the upload to the extractor: the bytes it read hash to
+        # the bytes posted, so the 200 test above is not green on an unread upload.
+        self.assertEqual(hashlib.sha256(self.image).hexdigest(), seen.get("sha256"))
+
+
+if __name__ == "__main__":
+    unittest.main()

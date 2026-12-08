@@ -1,24 +1,45 @@
 # web/
 
-Web application: upload a sheet, read the rows, see the checks, download the record.
+The thin server that moves a request to the reader and back, and later the front end that
+renders the record.
 
-## What belongs here
+## What is here
 
-The public front end, mobile-first at 390px, and the thin server that moves a request to the
-reader and back. Rendered pages show the record next to the image with per-number overlays and
-a one-page PDF evidence bundle.
+One route, in `web/service.py`: `POST /extract`. A `multipart/form-data` body with one file
+part named `image` goes in, the bytes are written to a temporary file, the path goes to
+`reader.extract`, and the record comes back as the JSON response body. The body is the record
+itself, so what a client receives is what `schema/record.schema.json` describes.
+
+    python3.12 -m web.service                                  # serves on 127.0.0.1:8000
+    curl -sS -X POST -F image=@fixtures/sample_sheet_stub.png \
+         http://127.0.0.1:8000/extract
+
+Responses: `200` with the record; `422` when the record the extractor produced breaks the
+contract, carrying `error`, the failing `path` and the schema's `message`; `400` when the body
+has no `image` file part or the part is empty; `415` when the body is not multipart; `413` over
+20 MiB; `405` for a method other than POST; `404` for any other path.
+
+The route is a plain WSGI callable built by `make_app(extractor=...)`. `extractor` is the
+reader's own seam and is passed straight to `reader.extract`, which is how the 422 test injects
+a record that fails the schema. It is not a configuration knob for production.
+
+Standard library only: `wsgiref` for the server, `email.parser` for multipart. No framework, no
+page, no form, no JavaScript, no build toolchain, so the repository's test command stays
+`pytest`.
+
+## What the 200 does not mean yet
+
+The extractor behind the route is still `stub_extract`, which reads no pixels. A `200` says the
+upload arrived intact and the record that came back satisfies the contract; it does not say
+anything was read off the sheet. `reader/README.md` states the same limitation.
 
 ## What is deliberately not here yet
 
-Nothing. This directory is empty apart from this README. There is no framework choice, no
-build toolchain, no route, no upload path, no form and no server. The front end stack is
-decided in P1, after the contract and the reading pipeline are known to work, so the UI is not
-designed against a payload that later changes.
+Any page, any upload form, any SVG or canvas overlay, the PDF evidence bundle, job queueing,
+authentication, and any deployment config. This is a development server bound to loopback with
+one route.
 
-Because there is no JavaScript toolchain in the tree, the test command for the repository is
-`pytest`, not `npm test`. That changes when this directory gains code.
-
-## Rules that apply when code lands here
+## Rules that apply when more code lands here
 
 Every displayed number is traceable to an image and a bounding box. A sheet with an unread row
 is shown as incomplete and never displays a total. No winner projection and no accusation

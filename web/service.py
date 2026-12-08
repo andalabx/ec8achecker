@@ -1,0 +1,168 @@
+"""One HTTP route over the reader entry point.
+
+POST /extract takes a `multipart/form-data` body with one file part, writes those exact
+bytes to a temporary file, hands the path to `reader.extract`, and returns the record as
+JSON. The body is the record itself, not a wrapper, so the shape a client receives is the
+shape `schema/record.schema.json` describes.
+
+A record that breaks the contract is refused by `extract` with
+`jsonschema.exceptions.ValidationError` before it reaches the route; the route turns that
+into 422 and names the failing path. Nothing is coerced, repaired or returned partly
+checked. The image bytes are never read as pixels here and no model is called.
+
+Standard library only. The route is a plain WSGI callable, multipart parsing is
+`email.parser`, and `wsgiref.simple_server` is the development server. That keeps the
+reader's only runtime dependency (`jsonschema`) as the only one in the tree.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from email import policy
+from email.parser import BytesParser
+
+from jsonschema.exceptions import ValidationError
+
+from reader import extract as reader_extract
+from reader import stub_extract
+
+ROUTE = "/extract"
+FIELD = "image"
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+
+
+def _json_response(start_response, status, payload, extra_headers=()):
+    body = json.dumps(payload, sort_keys=True).encode("utf-8")
+    headers = [
+        ("Content-Type", "application/json"),
+        ("Content-Length", str(len(body))),
+        *extra_headers,
+    ]
+    start_response(status, headers)
+    return [body]
+
+
+def _error(start_response, status, code, message, extra_headers=()):
+    return _json_response(
+        start_response, status, {"error": code, "message": message}, extra_headers
+    )
+
+
+def _uploaded_file(content_type, body):
+    """Return the bytes of the file part named `FIELD`, or None if the body has none.
+
+    `email` does the MIME work, so quoted-printable, base64 and binary parts all arrive
+    byte-exact. A part without a filename is a plain form field and is skipped.
+    """
+    header = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n"
+    message = BytesParser(policy=policy.default).parsebytes(header.encode("latin-1") + body)
+    if not message.is_multipart():
+        return None
+    for part in message.iter_parts():
+        if part.get_filename() is None:
+            continue
+        if part.get_param("name", header="content-disposition") != FIELD:
+            continue
+        payload = part.get_payload(decode=True)
+        return payload if isinstance(payload, bytes) else None
+    return None
+
+
+def make_app(*, extractor=stub_extract):
+    """Build the WSGI app. `extractor` is the reader's own seam, passed straight through."""
+
+    def app(environ, start_response):
+        if environ.get("PATH_INFO", "") != ROUTE:
+            return _error(start_response, "404 Not Found", "not_found", "no such route")
+
+        method = environ.get("REQUEST_METHOD", "").upper()
+        if method != "POST":
+            return _error(
+                start_response,
+                "405 Method Not Allowed",
+                "method_not_allowed",
+                f"{ROUTE} accepts POST only",
+                extra_headers=[("Allow", "POST")],
+            )
+
+        content_type = environ.get("CONTENT_TYPE", "")
+        if not content_type.lower().startswith("multipart/form-data"):
+            return _error(
+                start_response,
+                "415 Unsupported Media Type",
+                "not_multipart",
+                "body must be multipart/form-data with one image file part",
+            )
+
+        try:
+            length = int(environ.get("CONTENT_LENGTH", ""))
+        except ValueError:
+            return _error(
+                start_response,
+                "411 Length Required",
+                "length_required",
+                "Content-Length is required",
+            )
+        if length > MAX_UPLOAD_BYTES:
+            return _error(
+                start_response,
+                "413 Content Too Large",
+                "too_large",
+                f"body over {MAX_UPLOAD_BYTES} bytes",
+            )
+
+        body = environ["wsgi.input"].read(length)
+        if len(body) != length:
+            return _error(
+                start_response, "400 Bad Request", "short_body", "body shorter than Content-Length"
+            )
+
+        payload = _uploaded_file(content_type, body)
+        if payload is None:
+            return _error(
+                start_response,
+                "400 Bad Request",
+                "no_image_part",
+                f'body has no file part named "{FIELD}"',
+            )
+        if not payload:
+            return _error(
+                start_response, "400 Bad Request", "empty_image", "image part is empty"
+            )
+
+        handle, tmp_path = tempfile.mkstemp(prefix="naijaocr-upload-", suffix=".img")
+        try:
+            with os.fdopen(handle, "wb") as tmp_file:
+                tmp_file.write(payload)
+            record = reader_extract(tmp_path, extractor=extractor)
+        except ValidationError as error:
+            return _json_response(
+                start_response,
+                "422 Unprocessable Content",
+                {
+                    "error": "record_failed_contract",
+                    "path": [str(key) for key in error.absolute_path],
+                    "message": error.message,
+                },
+            )
+        finally:
+            os.unlink(tmp_path)
+
+        return _json_response(start_response, "200 OK", record)
+
+    return app
+
+
+def serve(host="127.0.0.1", port=8000, *, extractor=stub_extract):
+    """Run the development server. Local only; nothing here is a deployment."""
+    from wsgiref.simple_server import make_server
+
+    with make_server(host, port, make_app(extractor=extractor)) as server:
+        print(f"serving POST http://{host}:{server.server_port}{ROUTE}")
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    serve()
