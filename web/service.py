@@ -13,21 +13,21 @@ list and `path` stops at the object that lacks it. Nothing is coerced, repaired 
 returned partly checked. The image bytes are never read as pixels here and no model is
 called.
 
-The body is bounded by the bytes that arrive, not by the header that declares them, and it
-is never held in this process. The route copies `wsgi.input` into a spool file in fixed
-chunks while it counts them, stops at `MAX_UPLOAD_BYTES`, and refuses the first byte past
-it with 413 `too_large`; the spool file is never larger than the cap. A declared length is
-used as a boundary when it is there, and a server that signals `wsgi.input_terminated` is
-read to the cap with no declared length at all. A read that ends before the declared length
-is 400 `short_body`.
+The body is bounded by the bytes that arrive, not by the header that declares them, and one
+pass over those bytes both counts them and frames the message. The route reads `wsgi.input`
+in fixed chunks, stops at `MAX_UPLOAD_BYTES`, and refuses the first byte past it with 413
+`too_large`; that byte is counted and not kept. A declared length is used as a boundary when
+it is there, and a server that signals `wsgi.input_terminated` is read to the cap with no
+declared length at all. A read that ends before the declared length is 400 `short_body`.
 
-The spool is then walked once, forward, by a delimiter scanner, and the bytes of the
-`image` part are written straight into the file `reader.extract` is given. The body is
-required to end at the closing `--<boundary>--` delimiter, so a prefix of a body — what a
-`Content-Length` smaller than the bytes sent leaves behind on every framing path — is 400
-`truncated_body` instead of a 200 built from a fragment of the upload. Peak memory for an
-admitted upload is one read chunk plus one delimiter, not a copy of the body: the temp file
-holds the bytes, and the process holds the offsets.
+The same pass scans the multipart framing: the part headers are parsed from at most
+`MAX_PART_HEADER_BYTES` and the bytes of the `image` part go straight into the file
+`reader.extract` is given, as they arrive. Nothing is spooled — the body is never written to
+disk and read again — so an admitted upload is one pass and one temp file, and the process
+holds one read chunk plus one delimiter, not a copy of the body. The body is required to end
+at the closing `--<boundary>--` delimiter, so a prefix of a body — what a `Content-Length`
+smaller than the bytes sent leaves behind on every framing path — is 400 `truncated_body`
+instead of a 200 built from a fragment of the upload.
 
 An image whose header declares more than the reader's pixel budget is refused by
 `reader.extract` with `ImagePixelBudgetExceeded` before any decode; the route turns that
@@ -110,36 +110,83 @@ def _truncated():
     )
 
 
-def _spool_body(stream, length, spool):
-    """Copy the request body into `spool` in bounded chunks; return (received, over_cap).
+class _BoundedReader:
+    """`wsgi.input` read in fixed chunks, counted, with one chunk of look-back.
 
-    `length` is the declared `Content-Length`, or None for a terminated stream the server
-    has de-framed. The cap is a stop condition on bytes counted as they arrive and not on a
-    header: with no declared length the read asks for one byte past `MAX_UPLOAD_BYTES`, and
-    that byte is counted but not written, so the spool file never passes the cap. With a
+    The cap is a stop condition on the bytes that arrive and not on a header: with no
+    declared length the read asks for one byte past `MAX_UPLOAD_BYTES`, and that byte is
+    counted but neither kept nor written, so nothing the route retains passes the cap. With a
     declared length the read stops at that length and never asks for a byte more, because
-    asking would block on a client that has sent everything it promised.
+    asking would block on a client that has sent everything it promised. A stream that ends
+    before the declared length raises `short_body` here, which is where the old spool check
+    saw it: before any framing decision.
 
-    Nothing read here is retained: at most one `READ_CHUNK_BYTES` chunk exists at a time.
+    `buffer` holds the bytes that were read and not yet consumed by the scan — one read chunk
+    plus the longest delimiter the scan is looking for, whatever the size of the body.
     """
-    limit = MAX_UPLOAD_BYTES if length is None else min(length, MAX_UPLOAD_BYTES)
-    wanted = limit + 1 if length is None else limit
-    received = 0
-    over_cap = False
-    while received < wanted:
-        chunk = stream.read(min(READ_CHUNK_BYTES, wanted - received))
+
+    def __init__(self, stream, length):
+        self._stream = stream
+        self._declared = length
+        self.buffer = bytearray()
+        self.received = 0
+        self.ended = False
+
+    def fill(self):
+        """Read one chunk into `buffer`; False at the end of the body or the declaration."""
+        if self.ended:
+            return False
+        if self._declared is None:
+            wanted = min(READ_CHUNK_BYTES, MAX_UPLOAD_BYTES + 1 - self.received)
+        else:
+            wanted = min(READ_CHUNK_BYTES, self._declared - self.received)
+        if wanted <= 0:
+            self.ended = True
+            return False
+        chunk = self._stream.read(wanted)
         if not chunk:
-            break
-        start = received
-        received += len(chunk)
-        room = max(limit - start, 0)
-        keep = min(len(chunk), room)
-        if keep:
-            spool.write(chunk[:keep])
-        if keep < len(chunk):
-            over_cap = True
-            break
-    return received, over_cap
+            self.ended = True
+            if self._declared is not None and self.received < self._declared:
+                raise _Refused(
+                    "400 Bad Request",
+                    "short_body",
+                    f"body shorter than the declared {self._declared} bytes: "
+                    f"got {self.received}",
+                )
+            return False
+        self.received += len(chunk)
+        if self.received > MAX_UPLOAD_BYTES:
+            # The first byte past the cap is the fact that the body continues. It is
+            # counted and refused, and the bytes in front of it are all that is kept.
+            room = len(chunk) - (self.received - MAX_UPLOAD_BYTES)
+            if room > 0:
+                self.buffer += chunk[:room]
+            self.ended = True
+            raise _Refused(
+                "413 Content Too Large",
+                "too_large",
+                f"body exceeds {MAX_UPLOAD_BYTES} bytes",
+            )
+        self.buffer += chunk
+        return True
+
+    def peek(self, size):
+        """The next `size` bytes without consuming them; short only at the end of the body."""
+        while len(self.buffer) < size and self.fill():
+            pass
+        return bytes(self.buffer[:size])
+
+    def take(self, size):
+        """Consume and return up to `size` bytes; short only at the end of the body."""
+        data = self.peek(size)
+        del self.buffer[: len(data)]
+        return data
+
+    def drain(self):
+        """Read and drop what is left of the body, so a short declaration is `short_body`."""
+        del self.buffer[:]
+        while self.fill():
+            del self.buffer[:]
 
 
 class _FileSink:
@@ -242,44 +289,40 @@ class _QuotedPrintableSink:
             self.written += len(data)
 
 
-def _stream_until(source, needle, sink):
-    """Copy `source` into `sink` until `needle` is read, then leave the cursor after it.
+def _stream_until(reader, needle, sink):
+    """Copy `reader` into `sink` until `needle` is read, then consume it.
 
-    Memory is one chunk plus `len(needle) - 1` bytes, whatever the file size. Returns False
-    when the file ends first, which for this route means the body stopped before the
-    delimiter that was being looked for.
+    Memory is one chunk plus `len(needle) - 1` bytes, whatever the file size: only the bytes
+    that could still be the start of `needle` are held back. Returns False when the body ends
+    first, which for this route means it stopped before the delimiter being looked for.
     """
     keep = len(needle) - 1
-    pending = b""
     while True:
-        chunk = source.read(READ_CHUNK_BYTES)
-        if not chunk:
-            return False
-        pending += chunk
-        index = pending.find(needle)
+        index = reader.buffer.find(needle)
         if index != -1:
-            sink.write(pending[:index])
-            source.seek(index + len(needle) - len(pending), os.SEEK_CUR)
+            sink.write(bytes(reader.buffer[:index]))
+            del reader.buffer[: index + len(needle)]
             return True
-        if len(pending) > keep:
-            sink.write(pending[: len(pending) - keep])
-            pending = pending[len(pending) - keep :]
+        if len(reader.buffer) > keep:
+            cut = len(reader.buffer) - keep
+            sink.write(bytes(reader.buffer[:cut]))
+            del reader.buffer[:cut]
+        if not reader.fill():
+            return False
 
 
-def _read_part_headers(source):
+def _read_part_headers(reader):
     """Read one part's header block up to the blank line; None when the body ends first."""
-    pending = b""
     while True:
-        chunk = source.read(READ_CHUNK_BYTES)
-        if not chunk:
-            return None
-        pending += chunk
-        index = pending.find(b"\r\n\r\n")
+        index = reader.buffer.find(b"\r\n\r\n")
         if index != -1:
-            source.seek(index + 4 - len(pending), os.SEEK_CUR)
-            return pending[:index]
-        if len(pending) > MAX_PART_HEADER_BYTES:
+            header = bytes(reader.buffer[:index])
+            del reader.buffer[: index + 4]
+            return header
+        if len(reader.buffer) > MAX_PART_HEADER_BYTES:
             raise _truncated()
+        if not reader.fill():
+            return None
 
 
 def _part_message(header):
@@ -305,48 +348,48 @@ def _payload_sink(part, handle):
     return _FileSink(handle)
 
 
-def _copy_image_part(spool_path, boundary, handle):
-    """Copy the bytes of the `FIELD` file part from the spool into `handle`.
+def _copy_image_part(reader, boundary, handle):
+    """Scan one pass of `reader`, writing the `FIELD` part's payload into `handle`.
 
     Returns the number of bytes written, or None when the body has no such part. Raises
     `_Refused` when the body is not a whole multipart message: the close delimiter has to
     be present, so a prefix of an upload is refused instead of being read as a part.
 
-    The spool is read once, forward, in `READ_CHUNK_BYTES` chunks, and each part's payload
-    goes to its sink as it is scanned. Parts after the image are scanned and dropped so the
-    close delimiter is still required of the whole body.
+    The bytes are scanned once, forward, as they arrive from `wsgi.input`, and each part's
+    payload goes to its sink as it is scanned. Parts that are not the image are dropped
+    without being copied, and parts after the image are scanned too, so the close delimiter
+    is still required of the whole body.
     """
     delimiter = b"--" + boundary
+    opener = b"\r\n" + delimiter
+    if reader.peek(len(delimiter)) == delimiter:
+        reader.take(len(delimiter))
+    elif not _stream_until(reader, opener, _DiscardSink()):
+        # A body may open with a preamble; the first delimiter has to start a line.
+        raise _truncated()
     found = False
     written = 0
-    with open(spool_path, "rb") as source:
-        start = source.read(len(delimiter))
-        if start != delimiter:
-            source.seek(0)
-            # A body may open with a preamble; the first delimiter has to start a line.
-            if not _stream_until(source, b"\r\n" + delimiter, _DiscardSink()):
+    while True:
+        tail = reader.take(2)
+        if tail == b"--":
+            # The close delimiter: the message ended where the sender meant it to.
+            break
+        if tail != b"\r\n":
+            raise _truncated()
+        header = _read_part_headers(reader)
+        if header is None:
+            raise _truncated()
+        part = _part_message(header)
+        if found or not _is_image_part(part):
+            if not _stream_until(reader, opener, _DiscardSink()):
                 raise _truncated()
-        while True:
-            tail = source.read(2)
-            if tail == b"--":
-                # The close delimiter: the message ended where the sender meant it to.
-                break
-            if tail != b"\r\n":
-                raise _truncated()
-            header = _read_part_headers(source)
-            if header is None:
-                raise _truncated()
-            part = _part_message(header)
-            if found or not _is_image_part(part):
-                if not _stream_until(source, b"\r\n" + delimiter, _DiscardSink()):
-                    raise _truncated()
-                continue
-            sink = _payload_sink(part, handle)
-            if not _stream_until(source, b"\r\n" + delimiter, sink):
-                raise _truncated()
-            sink.flush()
-            found = True
-            written = sink.written
+            continue
+        sink = _payload_sink(part, handle)
+        if not _stream_until(reader, opener, sink):
+            raise _truncated()
+        sink.flush()
+        found = True
+        written = sink.written
     return written if found else None
 
 
@@ -429,45 +472,35 @@ def make_app(*, extractor=stub_extract):
                     f"body must declare 1 to {MAX_UPLOAD_BYTES} bytes, got {length}",
                 )
 
-        spool_handle, spool_path = tempfile.mkstemp(
-            prefix="naijaocr-body-", suffix=".multipart"
-        )
-        try:
-            with os.fdopen(spool_handle, "wb") as spool:
-                received, over_cap = _spool_body(environ["wsgi.input"], length, spool)
-            if over_cap:
-                # The bytes that arrived, not the header, are what the cap refused. This is
-                # the only branch a terminated stream can be stopped by, and it also holds
-                # if a server hands the app more than the length it declared.
-                return _error(
-                    start_response,
-                    "413 Content Too Large",
-                    "too_large",
-                    f"body exceeds {MAX_UPLOAD_BYTES} bytes",
-                )
-            if length is not None and received < length:
-                return _error(
-                    start_response,
-                    "400 Bad Request",
-                    "short_body",
-                    f"body shorter than the declared {length} bytes: got {received}",
-                )
-
-            boundary = _boundary_of(content_type)
-            if boundary is None:
-                return _error(
-                    start_response,
-                    "400 Bad Request",
-                    "truncated_body",
-                    "body ended before the multipart close delimiter",
-                )
-
-            image_handle, image_path = tempfile.mkstemp(
-                prefix="naijaocr-upload-", suffix=".img"
+        boundary = _boundary_of(content_type)
+        if boundary is None:
+            # Without a boundary the body cannot be framed, and the answer is the framing
+            # refusal. The bytes are still read under the cap first, so a body that is over
+            # the cap or shorter than its declaration keeps the 413/400 the cap gives it —
+            # the same answer this route gave when the body was spooled, and not a framing
+            # error standing in for a size error.
+            try:
+                _BoundedReader(environ["wsgi.input"], length).drain()
+            except _Refused as refusal:
+                return _error(start_response, refusal.status, refusal.code, refusal.message)
+            return _error(
+                start_response,
+                "400 Bad Request",
+                "truncated_body",
+                "body ended before the multipart close delimiter",
             )
+
+        image_handle, image_path = tempfile.mkstemp(prefix="naijaocr-upload-", suffix=".img")
+        try:
             try:
                 with os.fdopen(image_handle, "wb") as image_file:
-                    written = _copy_image_part(spool_path, boundary, image_file)
+                    reader = _BoundedReader(environ["wsgi.input"], length)
+                    # One pass: count the bytes, frame the parts, write the image bytes out.
+                    written = _copy_image_part(reader, boundary, image_file)
+                    # The scan stops at the close delimiter. What is left of a declared body
+                    # is read and dropped, so a body shorter than its declaration is still
+                    # `short_body` and not a 200 built on bytes that never arrived.
+                    reader.drain()
                 if written is None:
                     return _error(
                         start_response,
@@ -508,12 +541,10 @@ def make_app(*, extractor=stub_extract):
                         "message": error.message,
                     },
                 )
-            finally:
-                os.unlink(image_path)
         except _Refused as refusal:
             return _error(start_response, refusal.status, refusal.code, refusal.message)
         finally:
-            os.unlink(spool_path)
+            os.unlink(image_path)
 
         return _json_response(start_response, "200 OK", record)
 

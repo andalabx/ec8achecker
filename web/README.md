@@ -31,23 +31,24 @@ The two 413s are different keys on purpose: `too_large` is about the request, `i
 is about the image the header describes.
 
 The upload cap is applied to bytes counted as they arrive, not to the header alone. The body
-is copied to a temp file in 64 KiB chunks, the read stops at `MAX_UPLOAD_BYTES`, and the
-first byte past it is a 413 `too_large`; the spool is never written past the cap. A declared
-`Content-Length` over the cap is refused before the read as well. A server that sets
+is read from `wsgi.input` in 64 KiB chunks, the read stops at `MAX_UPLOAD_BYTES`, and the
+first byte past it is a 413 `too_large`; that byte is counted and dropped, never kept. A
+declared `Content-Length` over the cap is refused before the read as well. A server that sets
 `wsgi.input_terminated` and sends no `Content-Length` is read to the same cap. A body is only
 answered 200 when it carries its closing `--<boundary>--` delimiter, so a request that
 declares less than it sends — which every framing that trusts a prefix produces — is a 400
 and not a record built from a fragment of the upload.
 
-What that costs: the request body is on disk, not in the heap. The spool file holds what
-arrived, a single forward scan cuts the `image` part out of it and writes those bytes into
-the file the reader is given, and the process holds one read chunk plus one delimiter while
-that happens. One admitted 20 MiB upload peaks at 0.5 MiB of traced heap on a warm process
-and 5.7 MiB on the first call, which is `reader`'s imports; the same request peaked at
-243.6 MiB of heap and took the process from 70 MiB to 318 MiB of RSS before this change. The
-price is disk: two files of up to 20 MiB each are written and removed per in-flight upload,
-and the body is read off disk once after it is written. The reader still decodes the part
-that arrives, so the pixel budget and the extractor's own cost are unchanged.
+What that costs: one pass and one temp file. The same read that counts the bytes scans the
+multipart framing, and the bytes of the `image` part go straight into the file the reader is
+given as they arrive — there is no spool, so the body is never written to disk and read
+again. The process holds one read chunk plus one delimiter while that happens. One admitted
+20 MiB upload peaks at 0.33 MiB of traced heap on a warm process and 5.6 MiB on the first
+call, which is `reader`'s imports, and adds nothing measurable to the resident set on a real
+socket; the same request peaked at 223.6 MiB of traced heap and took VmHWM from 95 MiB to
+321 MiB before the body was bounded. The price is one temp file of up to 20 MiB per
+in-flight upload, removed when the request ends. The reader still decodes the part that
+arrives, so the pixel budget and the extractor's own cost are unchanged.
 
 The route is a plain WSGI callable built by `make_app(extractor=...)`. `extractor` is the
 reader's own seam and is passed straight to `reader.extract`, which is how the 422 test injects

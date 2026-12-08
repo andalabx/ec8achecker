@@ -29,15 +29,16 @@ directly, because a terminated stream is an environ the bundled `wsgiref` server
 builds: with no `Content-Length`, wsgiref answers 411, and the cap-on-bytes rule only has
 something to bound when a real server hands the app an unframed stream.
 
-A third group covers the streamed body itself (T389). Thirteenth, one admitted 20 MiB
-upload is not held in the process: its traced peak stays far under the 243.6 MiB the
-in-memory parse needed, and the bytes the reader is given still hash to the bytes posted.
-Fourteenth, the spool file never passes `MAX_UPLOAD_BYTES`, and the byte past the cap is
-what raises the 413. Fifteenth, a payload containing a line that starts like the delimiter
+A third group covers the body once it is admitted, one test each (T389, T393). Thirteenth,
+one admitted 20 MiB upload peaks under 60 MiB of traced heap — the ticket's line, with the
+measured margin under it — while the bytes the reader is given still hash to the bytes
+posted and the whole body is read from the input exactly once. Fourteenth, the bounded
+reader holds one read chunk of look-back and stops at the first byte past
+`MAX_UPLOAD_BYTES`. Fifteenth, a payload containing a line that starts like the delimiter
 reaches the reader byte for byte. Sixteenth, a part before the image is skipped and the
 image part after it is the one the reader gets. Seventeenth, a base64-encoded part still
-decodes to the same bytes, as it did through `get_payload(decode=True)`. Eighteenth, both
-temp files are removed when the body is refused.
+decodes to the same bytes, as it did through `get_payload(decode=True)`. Eighteenth, the
+temp file is removed when the body is refused.
 
 Runnable with `python -m pytest` or `python -m unittest discover -s tests`.
 """
@@ -56,6 +57,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from jsonschema import Draft202012Validator
 from wsgiref.simple_server import make_server
@@ -436,7 +438,7 @@ def recording_extractor(seen):
 
 
 class StreamedBodyTest(unittest.TestCase):
-    """The body goes to disk, not to the heap, and the bytes that reach the reader are exact."""
+    """One pass over the request stream: the body is never copied and never spooled."""
 
     @classmethod
     def setUpClass(cls):
@@ -478,11 +480,12 @@ class StreamedBodyTest(unittest.TestCase):
         """The temp file names this route creates and has not removed."""
         return {path.name for path in Path(tempfile.gettempdir()).glob("naijaocr-*")}
 
-    def test_one_admitted_20_mib_body_is_not_held_in_memory(self):
-        # The measured case: T378/T385 saw one admitted 20 MiB upload peak at 243.6 MiB
-        # of traced heap, because the body, the MIME concatenation and the part payload
-        # all existed at once. With the body on disk the peak is the route's own chunks
-        # plus whatever the reader imports the first time it is called.
+    def test_one_admitted_20_mib_body_peaks_under_60_mib(self):
+        # The ticket's acceptance criterion, and the measured margin under it. The case is
+        # one 20 MiB upload at the cap, framed and cut out in a single pass over the
+        # request stream: no body copy, no spool file, one temp file for the image bytes.
+        # T378/T385 saw the same request peak at 243.5 MiB of traced heap, because the
+        # body, the MIME concatenation and the decoded part payload all existed at once.
         overhead = len(multipart_body("image", "sheet.png", b""))
         image_bytes = b"\x00" * (MAX_UPLOAD_BYTES - overhead)
         body = multipart_body("image", "sheet.png", image_bytes)
@@ -492,10 +495,11 @@ class StreamedBodyTest(unittest.TestCase):
         before = self.temp_leftovers()
         tracemalloc.start()
         try:
-            status, record, stream = self.call_app(
-                self.environ(body, content_length=len(body)),
-                extractor=recording_extractor(seen),
-            )
+            with mock.patch.object(tempfile, "mkstemp", wraps=tempfile.mkstemp) as created:
+                status, record, stream = self.call_app(
+                    self.environ(body, content_length=len(body)),
+                    extractor=recording_extractor(seen),
+                )
             peak = tracemalloc.get_traced_memory()[1]
         finally:
             tracemalloc.stop()
@@ -504,22 +508,38 @@ class StreamedBodyTest(unittest.TestCase):
         self.assertEqual(FIXTURE_RECORD, record)
         self.assertEqual(len(image_bytes), seen["size"])
         self.assertEqual(hashlib.sha256(image_bytes).hexdigest(), seen["sha256"])
+        # The whole body was read once, from the input, and not one byte of it twice.
+        self.assertEqual(len(body), stream.offset)
         self.assertEqual(0, stream.left)
+        # One temp file for the image bytes and no spool of the body: a second `mkstemp`
+        # here means the body was copied to disk again, which is the cost this removes.
+        self.assertEqual(1, created.call_count)
+        self.assertLess(peak, 60 * 2**20)
+        # The measured peak is a fraction of that bound; keep a regression from sliding up
+        # to the ticket's line without anyone noticing.
         self.assertLess(peak, 16 * 2**20)
+        # Nothing is left behind.
         self.assertEqual(before, self.temp_leftovers())
 
-    def test_the_spool_never_passes_the_cap(self):
+    def test_the_bounded_reader_holds_one_chunk_and_stops_at_the_cap(self):
+        # The cap is a ceiling on what the route keeps, not only on what it accepts: the
+        # reader is handed 20 MiB + 5 with no declared length and consumed the way the scan
+        # consumes it, so the look-back never exceeds one read chunk.
         data = b"\x00" * (MAX_UPLOAD_BYTES + 5)
         stream = CountingStream(data)
-        with tempfile.TemporaryFile() as spool:
-            received, over_cap = web_service._spool_body(stream, None, spool)
-            size = spool.tell()
+        reader = web_service._BoundedReader(stream, None)
+        widest = 0
+        with self.assertRaises(web_service._Refused) as caught:
+            while True:
+                widest = max(widest, len(reader.buffer))
+                if not reader.fill():
+                    break
+                del reader.buffer[:]
 
-        self.assertTrue(over_cap)
-        # The cap is a hard ceiling on what is written, and the byte past it is read as
-        # the fact that the body continues, not stored.
-        self.assertEqual(MAX_UPLOAD_BYTES, size)
-        self.assertEqual(MAX_UPLOAD_BYTES + 1, received)
+        self.assertEqual("too_large", caught.exception.code)
+        # The byte past the cap was counted, refused, and never asked for the rest.
+        self.assertEqual(MAX_UPLOAD_BYTES + 1, reader.received)
+        self.assertLessEqual(widest, web_service.READ_CHUNK_BYTES)
         self.assertEqual(4, stream.left)
 
     def test_the_image_part_reaches_the_reader_byte_exact(self):
@@ -600,7 +620,7 @@ class StreamedBodyTest(unittest.TestCase):
         self.assertEqual(413, status)
         self.assertEqual("too_large", payload["error"])
         self.assertEqual(MAX_UPLOAD_BYTES + 1, stream.offset)
-        # The bytes that were spooled before the refusal are gone with the request.
+        # The temp file written before the refusal is gone with the request.
         self.assertEqual(before, self.temp_leftovers())
 
 
