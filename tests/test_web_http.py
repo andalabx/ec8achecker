@@ -29,16 +29,29 @@ directly, because a terminated stream is an environ the bundled `wsgiref` server
 builds: with no `Content-Length`, wsgiref answers 411, and the cap-on-bytes rule only has
 something to bound when a real server hands the app an unframed stream.
 
+A third group covers the streamed body itself (T389). Thirteenth, one admitted 20 MiB
+upload is not held in the process: its traced peak stays far under the 243.6 MiB the
+in-memory parse needed, and the bytes the reader is given still hash to the bytes posted.
+Fourteenth, the spool file never passes `MAX_UPLOAD_BYTES`, and the byte past the cap is
+what raises the 413. Fifteenth, a payload containing a line that starts like the delimiter
+reaches the reader byte for byte. Sixteenth, a part before the image is skipped and the
+image part after it is the one the reader gets. Seventeenth, a base64-encoded part still
+decodes to the same bytes, as it did through `get_payload(decode=True)`. Eighteenth, both
+temp files are removed when the body is refused.
+
 Runnable with `python -m pytest` or `python -m unittest discover -s tests`.
 """
 
+import base64
 import copy
 import hashlib
 import http.client
 import json
 import socket
 import sys
+import tempfile
 import threading
+import tracemalloc
 import unittest
 import urllib.error
 import urllib.request
@@ -54,6 +67,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from reader import stub_extract  # noqa: E402
+from web import service as web_service  # noqa: E402
 from web.service import MAX_UPLOAD_BYTES, make_app  # noqa: E402
 
 SCHEMA_PATH = ROOT / "schema" / "record.schema.json"
@@ -65,6 +79,10 @@ BOUNDARY = "----T341boundary"
 def load(path):
     with path.open(encoding="utf-8") as handle:
         return json.load(handle)
+
+
+# The record `stub_extract` returns unchanged, so a test can compare the response to it.
+FIXTURE_RECORD = load(SAMPLE_PATH)
 
 
 def multipart_body(field, filename, payload):
@@ -387,6 +405,203 @@ class BodyBoundaryTest(unittest.TestCase):
 
         self.assertEqual(400, status)
         self.assertEqual("truncated_body", payload["error"])
+
+
+def multipart_with_parts(parts, boundary=BOUNDARY):
+    """One multipart body from `(header_bytes, payload_bytes)` pairs, in order."""
+    body = b""
+    for headers, payload in parts:
+        body += f"--{boundary}\r\n".encode("utf-8") + headers + b"\r\n\r\n" + payload + b"\r\n"
+    return body + f"--{boundary}--\r\n".encode("utf-8")
+
+
+def recording_extractor(seen):
+    """An extractor that hashes the file it is given in chunks and returns the fixture."""
+
+    def extractor(image_path):
+        digest = hashlib.sha256()
+        size = 0
+        with open(image_path, "rb") as handle:
+            while True:
+                chunk = handle.read(64 * 1024)
+                if not chunk:
+                    break
+                digest.update(chunk)
+                size += len(chunk)
+        seen["sha256"] = digest.hexdigest()
+        seen["size"] = size
+        return copy.deepcopy(FIXTURE_RECORD)
+
+    return extractor
+
+
+class StreamedBodyTest(unittest.TestCase):
+    """The body goes to disk, not to the heap, and the bytes that reach the reader are exact."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.image = IMAGE_PATH.read_bytes()
+
+    def environ(self, body, *, content_length, terminated=False):
+        environ = {
+            "PATH_INFO": "/extract",
+            "REQUEST_METHOD": "POST",
+            "CONTENT_TYPE": f"multipart/form-data; boundary={BOUNDARY}",
+            "wsgi.input": CountingStream(body),
+            "wsgi.errors": sys.stderr,
+            "wsgi.version": (1, 0),
+            "wsgi.multithread": False,
+            "wsgi.multiprocess": False,
+            "wsgi.run_once": False,
+            "wsgi.url_scheme": "http",
+            "SERVER_NAME": "127.0.0.1",
+            "SERVER_PORT": "0",
+            "SERVER_PROTOCOL": "HTTP/1.1",
+        }
+        if content_length is not None:
+            environ["CONTENT_LENGTH"] = str(content_length)
+        if terminated:
+            environ["wsgi.input_terminated"] = True
+        return environ
+
+    def call_app(self, environ, extractor=stub_extract):
+        """Invoke the WSGI callable in-process; return (status, parsed body, stream)."""
+        captured = {}
+
+        def start_response(status, headers, exc_info=None):
+            captured["status"] = status
+
+        raw = b"".join(make_app(extractor=extractor)(environ, start_response))
+        return int(captured["status"].split()[0]), json.loads(raw), environ["wsgi.input"]
+
+    def temp_leftovers(self):
+        """The temp file names this route creates and has not removed."""
+        return {path.name for path in Path(tempfile.gettempdir()).glob("naijaocr-*")}
+
+    def test_one_admitted_20_mib_body_is_not_held_in_memory(self):
+        # The measured case: T378/T385 saw one admitted 20 MiB upload peak at 243.6 MiB
+        # of traced heap, because the body, the MIME concatenation and the part payload
+        # all existed at once. With the body on disk the peak is the route's own chunks
+        # plus whatever the reader imports the first time it is called.
+        overhead = len(multipart_body("image", "sheet.png", b""))
+        image_bytes = b"\x00" * (MAX_UPLOAD_BYTES - overhead)
+        body = multipart_body("image", "sheet.png", image_bytes)
+        self.assertEqual(MAX_UPLOAD_BYTES, len(body))
+
+        seen = {}
+        before = self.temp_leftovers()
+        tracemalloc.start()
+        try:
+            status, record, stream = self.call_app(
+                self.environ(body, content_length=len(body)),
+                extractor=recording_extractor(seen),
+            )
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+        self.assertEqual(200, status)
+        self.assertEqual(FIXTURE_RECORD, record)
+        self.assertEqual(len(image_bytes), seen["size"])
+        self.assertEqual(hashlib.sha256(image_bytes).hexdigest(), seen["sha256"])
+        self.assertEqual(0, stream.left)
+        self.assertLess(peak, 16 * 2**20)
+        self.assertEqual(before, self.temp_leftovers())
+
+    def test_the_spool_never_passes_the_cap(self):
+        data = b"\x00" * (MAX_UPLOAD_BYTES + 5)
+        stream = CountingStream(data)
+        with tempfile.TemporaryFile() as spool:
+            received, over_cap = web_service._spool_body(stream, None, spool)
+            size = spool.tell()
+
+        self.assertTrue(over_cap)
+        # The cap is a hard ceiling on what is written, and the byte past it is read as
+        # the fact that the body continues, not stored.
+        self.assertEqual(MAX_UPLOAD_BYTES, size)
+        self.assertEqual(MAX_UPLOAD_BYTES + 1, received)
+        self.assertEqual(4, stream.left)
+
+    def test_the_image_part_reaches_the_reader_byte_exact(self):
+        # A payload with a line that opens like the delimiter but is not it, plus every
+        # byte value: the scan must cut at the delimiter and nowhere else.
+        tricky = (
+            b"\r\n--" + BOUNDARY[:-1].encode("utf-8") + b"\r\n"
+            + bytes(range(256)) * 8
+            + b"\r\n--\r\n\r\n--\r\n"
+            + b"\x00" * 5000
+        )
+        body = multipart_body("image", "sheet.png", tricky)
+        seen = {}
+        status, record, _ = self.call_app(
+            self.environ(body, content_length=len(body)),
+            extractor=recording_extractor(seen),
+        )
+
+        self.assertEqual(200, status)
+        self.assertEqual(len(tricky), seen["size"])
+        self.assertEqual(hashlib.sha256(tricky).hexdigest(), seen["sha256"])
+        self.assertEqual(FIXTURE_RECORD, record)
+
+    def test_a_part_before_the_image_is_skipped(self):
+        body = multipart_with_parts(
+            [
+                (
+                    b'Content-Disposition: form-data; name="note"\r\n'
+                    b"Content-Type: text/plain",
+                    b"two words",
+                ),
+                (
+                    b'Content-Disposition: form-data; name="image"; filename="sheet.png"\r\n'
+                    b"Content-Type: image/png",
+                    self.image,
+                ),
+            ]
+        )
+        seen = {}
+        status, _, _ = self.call_app(
+            self.environ(body, content_length=len(body)),
+            extractor=recording_extractor(seen),
+        )
+
+        self.assertEqual(200, status)
+        self.assertEqual(len(self.image), seen["size"])
+        self.assertEqual(hashlib.sha256(self.image).hexdigest(), seen["sha256"])
+
+    def test_a_base64_part_decodes_to_the_same_bytes(self):
+        encoded = base64.encodebytes(self.image)
+        body = multipart_with_parts(
+            [
+                (
+                    b'Content-Disposition: form-data; name="image"; filename="sheet.png"\r\n'
+                    b"Content-Type: image/png\r\n"
+                    b"Content-Transfer-Encoding: base64",
+                    encoded,
+                )
+            ]
+        )
+        seen = {}
+        status, _, _ = self.call_app(
+            self.environ(body, content_length=len(body)),
+            extractor=recording_extractor(seen),
+        )
+
+        self.assertEqual(200, status)
+        self.assertEqual(hashlib.sha256(self.image).hexdigest(), seen["sha256"])
+
+    def test_the_temp_files_are_removed_on_the_refused_path(self):
+        before = self.temp_leftovers()
+        status, payload, stream = self.call_app(
+            self.environ(
+                b"\x00" * (MAX_UPLOAD_BYTES + 5), content_length=None, terminated=True
+            )
+        )
+
+        self.assertEqual(413, status)
+        self.assertEqual("too_large", payload["error"])
+        self.assertEqual(MAX_UPLOAD_BYTES + 1, stream.offset)
+        # The bytes that were spooled before the refusal are gone with the request.
+        self.assertEqual(before, self.temp_leftovers())
 
 
 if __name__ == "__main__":

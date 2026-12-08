@@ -31,24 +31,30 @@ The two 413s are different keys on purpose: `too_large` is about the request, `i
 is about the image the header describes.
 
 The upload cap is applied to bytes counted as they arrive, not to the header alone. The body
-is read in 64 KiB chunks, the read stops one byte past `MAX_UPLOAD_BYTES`, and the first byte
-past it is a 413 `too_large`; a declared `Content-Length` over the cap is refused before the
-read as well. A server that sets `wsgi.input_terminated` and sends no `Content-Length` is read
-to the same cap. A body is only answered 200 when it carries its closing `--<boundary>--`
-delimiter, so a request that declares less than it sends — which every framing that trusts a
-prefix produces — is a 400 and not a record built from a fragment of the upload.
+is copied to a temp file in 64 KiB chunks, the read stops at `MAX_UPLOAD_BYTES`, and the
+first byte past it is a 413 `too_large`; the spool is never written past the cap. A declared
+`Content-Length` over the cap is refused before the read as well. A server that sets
+`wsgi.input_terminated` and sends no `Content-Length` is read to the same cap. A body is only
+answered 200 when it carries its closing `--<boundary>--` delimiter, so a request that
+declares less than it sends — which every framing that trusts a prefix produces — is a 400
+and not a record built from a fragment of the upload.
 
-What this does not do: the multipart parser still holds the body and three copies of it
-(`_parse_multipart` concatenates the MIME header and the body, `parsebytes` copies, and
-`get_payload(decode=True)` copies the part), so one admitted 20 MiB upload still peaks near
-244 MiB of heap. Bounding that needs a streaming parse into the temp file, which is T378-F2's
-second half and not part of this route's cap.
+What that costs: the request body is on disk, not in the heap. The spool file holds what
+arrived, a single forward scan cuts the `image` part out of it and writes those bytes into
+the file the reader is given, and the process holds one read chunk plus one delimiter while
+that happens. One admitted 20 MiB upload peaks at 0.5 MiB of traced heap on a warm process
+and 5.7 MiB on the first call, which is `reader`'s imports; the same request peaked at
+243.6 MiB of heap and took the process from 70 MiB to 318 MiB of RSS before this change. The
+price is disk: two files of up to 20 MiB each are written and removed per in-flight upload,
+and the body is read off disk once after it is written. The reader still decodes the part
+that arrives, so the pixel budget and the extractor's own cost are unchanged.
 
 The route is a plain WSGI callable built by `make_app(extractor=...)`. `extractor` is the
 reader's own seam and is passed straight to `reader.extract`, which is how the 422 test injects
 a record that fails the schema. It is not a configuration knob for production.
 
-Standard library in this directory: `wsgiref` for the server, `email.parser` for multipart. No
+Standard library in this directory: `wsgiref` for the server, a delimiter scan in
+`web/service.py` for the multipart framing and `email.parser` for one part's headers. No
 framework, no page, no form, no JavaScript, no build toolchain. The reader it calls needs
 `jsonschema` and `Pillow`; both are declared in `requirements.txt` at the repository root.
 
