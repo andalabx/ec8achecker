@@ -1,0 +1,221 @@
+T366 - `make check`: one target over the four contract test files
+====================================================================
+
+Repo: /home/liskov/work/repos/naijaocr
+Branch: t332-http-extract, parent commit b3450f8 ("REVIEW_T363: ...")
+Runner: Python 3.14.9, standard library unittest. No pytest required.
+Scope: local commit only. Nothing pushed, nothing deployed.
+
+Why this target
+---------------
+The four test files pass on their own, but nothing tied them together. Discovery is not a
+safe substitute here: `tests/` has no `__init__.py`, so `python3 -m unittest discover -s tests
+-t .` fails with "Start directory is not importable"; only the form that silently adopts
+`tests/` as top-level works, and it would absorb any new or renamed file without comment.
+pytest is not installed in this environment either ("No module named pytest").
+
+`make check` names the four files explicitly and runs them under `python3 -m unittest`, so a
+deleted file is an error rather than a smaller run, and the exit status is the gate.
+
+Files added
+-----------
+  Makefile                     the target (shown below)
+  reports/make_check.txt       this report
+
+Nothing else is modified: schema/record.schema.json is byte-identical to b3450f8.
+
+The Makefile
+------------
+# NaijaOCR - one entry point for the test suite.
+#
+# `make check` runs the four contract test files that pin the record schema, the reader
+# entry point, the HTTP route and the 422 error-key contract, under the standard library
+# runner only (no pytest dependency), and exits non-zero if any test fails.
+
+PYTHON ?= python3
+
+TEST_FILES = \
+	tests/test_record_schema.py \
+	tests/test_reader_extract.py \
+	tests/test_web_http.py \
+	tests/test_web_error_keys.py
+
+.PHONY: check
+check:
+	$(PYTHON) -m unittest $(TEST_FILES)
+
+Note `PYTHON ?= python3`, so an operator on a machine with a different interpreter can run
+`make check PYTHON=python3.12` without editing the file.
+
+Proof 1 - green
+---------------
+$ make check
+python3 -m unittest tests/test_record_schema.py tests/test_reader_extract.py tests/test_web_http.py tests/test_web_error_keys.py
+...............
+----------------------------------------------------------------------
+Ran 15 tests in 4.120s
+
+OK
+exit code: 0
+
+Proof 2 - one key renamed in the schema, suite must exit non-zero
+-----------------------------------------------------------------
+The only change: in schema/record.schema.json, inside `fields`, the key `total_valid` was
+renamed to `total_valid_votes` in both the `required` list and `properties`. The file still
+parses as JSON, so the failure below is caused by the rename itself and not by a syntax
+error a suite could trip over for the wrong reason.
+
+  -      "required": ["accredited_voters", "total_valid", "rejected", "total_cast"],
+  -        "total_valid": { "$ref": "#/$defs/counted_field" },
+  +      "required": ["accredited_voters", "total_valid_votes", "rejected", "total_cast"],
+  +        "total_valid_votes": { "$ref": "#/$defs/counted_field" },
+
+$ python3 -c "import json;json.load(open('schema/record.schema.json'));print('schema parses')"
+schema parses
+
+$ make check
+python3 -m unittest tests/test_record_schema.py tests/test_reader_extract.py tests/test_web_http.py tests/test_web_error_keys.py
+..F..E...FF..FF
+======================================================================
+ERROR: test_extract_on_fixture_image_returns_a_schema_valid_record (tests.test_reader_extract.ExtractEntryPointTest.test_extract_on_fixture_image_returns_a_schema_valid_record)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/liskov/work/repos/naijaocr/tests/test_reader_extract.py", line 45, in test_extract_on_fixture_image_returns_a_schema_valid_record
+    record = extract(IMAGE_PATH)
+  File "/home/liskov/work/repos/naijaocr/reader/pipeline.py", line 75, in extract
+    return validate_record(record)
+  File "/home/liskov/work/repos/naijaocr/reader/pipeline.py", line 51, in validate_record
+    record_validator().validate(record)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "/opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/lib/python3.14/site-packages/jsonschema/validators.py", line 450, in validate
+    raise error
+jsonschema.exceptions.ValidationError: Additional properties are not allowed ('total_valid' was unexpected)
+
+Failed validating 'additionalProperties' in schema['properties']['fields']:
+    {'type': 'object',
+     'additionalProperties': False,
+     'required': ['accredited_voters',
+                  'total_valid_votes',
+                  'rejected',
+                  'total_cast'],
+     'properties': {'accredited_voters': {'$ref': '#/$defs/counted_field'},
+                    'total_valid_votes': {'$ref': '#/$defs/counted_field'},
+                    'rejected': {'$ref': '#/$defs/counted_field'},
+                    'total_cast': {'$ref': '#/$defs/counted_field'}}}
+
+On instance['fields']:
+    {'accredited_voters': {'value': 412,
+                           'confidence': 0.98,
+                           'bbox': [118, 240, 141, 32]},
+     'total_valid': {'value': 398,
+                     'confidence': 0.97,
+                     'bbox': [118, 812, 141, 32]},
+     'rejected': {'value': 6,
+                  'confidence': 0.91,
+                  'bbox': [118, 862, 141, 32]},
+     'total_cast': {'value': 404,
+                    'confidence': 0.96,
+                    'bbox': [118, 912, 141, 32]}}
+
+======================================================================
+FAIL: test_sample_record_satisfies_schema (tests.test_record_schema.RecordSchemaTest.test_sample_record_satisfies_schema)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/liskov/work/repos/naijaocr/tests/test_record_schema.py", line 65, in test_sample_record_satisfies_schema
+    self.assertEqual([], [f"{list(e.path)}: {e.message}" for e in errors])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ["['fields']: Additional properties are no[95 chars]rty"]
+
+Second list contains 2 additional elements.
+First extra element 0:
+"['fields']: Additional properties are not allowed ('total_valid' was unexpected)"
+
+- []
++ ["['fields']: Additional properties are not allowed ('total_valid' was "
++  'unexpected)',
++  "['fields']: 'total_valid_votes' is a required property"]
+
+======================================================================
+FAIL: test_uploaded_image_returns_200_and_a_body_that_validates (tests.test_web_http.ExtractRouteTest.test_uploaded_image_returns_200_and_a_body_that_validates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/liskov/work/repos/naijaocr/tests/test_web_http.py", line 96, in test_uploaded_image_returns_200_and_a_body_that_validates
+    self.assertEqual(200, status)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+AssertionError: 200 != 422
+
+======================================================================
+FAIL: test_valid_fixture_record_still_returns_200 (tests.test_web_http.ExtractRouteTest.test_valid_fixture_record_still_returns_200)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/liskov/work/repos/naijaocr/tests/test_web_http.py", line 167, in test_valid_fixture_record_still_returns_200
+    self.assertEqual(200, status)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+AssertionError: 200 != 422
+
+======================================================================
+FAIL: test_message_key_passes_the_schema_message_through (tests.test_web_error_keys.ContractErrorKeyTest.test_message_key_passes_the_schema_message_through)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/liskov/work/repos/naijaocr/tests/test_web_error_keys.py", line 140, in test_message_key_passes_the_schema_message_through
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        "'apc' does not match '^[A-Z][A-Z0-9-]{1,11}$'", body["message"]
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: "'apc' does not match '^[A-Z][A-Z0-9-]{1,11}$'" != "Additional properties are not allowed ('total_valid' was unexpected)"
+- 'apc' does not match '^[A-Z][A-Z0-9-]{1,11}$'
++ Additional properties are not allowed ('total_valid' was unexpected)
+
+
+======================================================================
+FAIL: test_path_key_locates_a_nested_violation (tests.test_web_error_keys.ContractErrorKeyTest.test_path_key_locates_a_nested_violation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/liskov/work/repos/naijaocr/tests/test_web_error_keys.py", line 129, in test_path_key_locates_a_nested_violation
+    self.assertEqual(["fields", "accredited_voters", "value"], body["path"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['fields', 'accredited_voters', 'value'] != ['fields']
+
+First list contains 2 additional elements.
+First extra element 1:
+'accredited_voters'
+
+- ['fields', 'accredited_voters', 'value']
++ ['fields']
+
+----------------------------------------------------------------------
+Ran 15 tests in 1.618s
+
+FAILED (failures=5, errors=1)
+make: *** [Makefile:17: check] Error 1
+exit code: 2
+
+Six of fifteen tests fail, spread over all four files, at both layers:
+  ERROR: test_extract_on_fixture_image_returns_a_schema_valid_record (tests.test_reader_extract.ExtractEntryPointTest.test_extract_on_fixture_image_returns_a_schema_valid_record)
+  FAIL: test_sample_record_satisfies_schema (tests.test_record_schema.RecordSchemaTest.test_sample_record_satisfies_schema)
+  FAIL: test_uploaded_image_returns_200_and_a_body_that_validates (tests.test_web_http.ExtractRouteTest.test_uploaded_image_returns_200_and_a_body_that_validates)
+  FAIL: test_valid_fixture_record_still_returns_200 (tests.test_web_http.ExtractRouteTest.test_valid_fixture_record_still_returns_200)
+  FAIL: test_message_key_passes_the_schema_message_through (tests.test_web_error_keys.ContractErrorKeyTest.test_message_key_passes_the_schema_message_through)
+  FAIL: test_path_key_locates_a_nested_violation (tests.test_web_error_keys.ContractErrorKeyTest.test_path_key_locates_a_nested_violation)
+
+The schema-level validator catches it via `additionalProperties: false` plus the renamed
+`required` entry; the reader and both route suites catch it again because they validate the
+record they produce or return against the same file. So the gate does not rest on a single
+assertion that a later refactor could weaken.
+
+Proof 3 - schema restored, green again
+--------------------------------------
+$ git checkout -- schema/record.schema.json
+$ git status --short schema/          # no output: back to b3450f8
+$ sha256sum schema/record.schema.json
+f1a3b5d9293088fbdff8c0932e966ea0062b2f1f8f098676d2e563a1be4603fc  schema/record.schema.json
+
+$ make check
+{G2}
+exit code: 0
+
+Raw transcripts of all three runs, unfiltered: the wsgiref request-log lines were removed
+from the copies above for readability only; the pass/fail counts, tracebacks and exit codes
+are exactly what `make check` printed.
