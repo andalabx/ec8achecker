@@ -13,6 +13,16 @@ list and `path` stops at the object that lacks it. Nothing is coerced, repaired 
 returned partly checked. The image bytes are never read as pixels here and no model is
 called.
 
+The body is bounded by the bytes that arrive, not by the header that declares them. The
+route reads in fixed chunks, stops at `MAX_UPLOAD_BYTES` and refuses the first byte past it
+with 413 `too_large`; a declared length is used as a boundary when it is there, and a
+server that signals `wsgi.input_terminated` is read to the cap with no declared length at
+all. A read that ends before the declared length is 400 `short_body`. The body is then
+required to be a complete multipart message: the closing `--<boundary>--` delimiter has to
+be present, so a prefix of a body — what a `Content-Length` smaller than the bytes sent
+leaves behind on every framing path — is 400 `truncated_body` instead of a 200 built from a
+fragment of the upload.
+
 An image whose header declares more than the reader's pixel budget is refused by
 `reader.extract` with `ImagePixelBudgetExceeded` before any decode; the route turns that
 into 413 with the `image_too_large` key and the dimensions the header declared. The upload
@@ -42,6 +52,7 @@ from reader import stub_extract
 ROUTE = "/extract"
 FIELD = "image"
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+READ_CHUNK_BYTES = 64 * 1024
 
 
 def _json_response(start_response, status, payload, extra_headers=()):
@@ -62,16 +73,70 @@ def _error(start_response, status, code, message, extra_headers=(), fields=None)
     return _json_response(start_response, status, payload, extra_headers)
 
 
-def _uploaded_file(content_type, body):
-    """Return the bytes of the file part named `FIELD`, or None if the body has none.
+def _read_body(stream, length):
+    """Read the body in bounded chunks; return (body, over_cap).
+
+    `length` is the declared `Content-Length`, or None for a terminated stream the server
+    has de-framed. The read stops one byte past `MAX_UPLOAD_BYTES`, so `over_cap` is a fact
+    about bytes counted as they arrived and not about a header. With a declared length the
+    read stops at that length and never asks for a byte more, because asking would block on
+    a client that has sent everything it promised; with None the cap is the only boundary
+    there is and the extra byte is what tells the two cases apart. The chunk size keeps the
+    peak at one chunk over the body rather than at a copy of a declared length.
+
+    `body` is whatever arrived, which may be shorter than `length`; the caller decides.
+    """
+    if length is None:
+        wanted, limit = MAX_UPLOAD_BYTES + 1, MAX_UPLOAD_BYTES
+    else:
+        wanted, limit = min(length, MAX_UPLOAD_BYTES), min(length, MAX_UPLOAD_BYTES)
+    chunks = []
+    received = 0
+    while received < wanted:
+        chunk = stream.read(min(READ_CHUNK_BYTES, wanted - received))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        received += len(chunk)
+    return b"".join(chunks), received > limit
+
+
+def _parse_multipart(content_type, body):
+    """Parse `body` as the multipart message `content_type` declares.
 
     `email` does the MIME work, so quoted-printable, base64 and binary parts all arrive
-    byte-exact. A part without a filename is a plain form field and is skipped.
+    byte-exact.
     """
     header = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n"
-    message = BytesParser(policy=policy.default).parsebytes(header.encode("latin-1") + body)
-    if not message.is_multipart():
-        return None
+    return BytesParser(policy=policy.default).parsebytes(header.encode("latin-1") + body)
+
+
+def _is_complete(body, message):
+    """True when `body` carries the closing `--<boundary>--` delimiter of a multipart body.
+
+    A body that was cut short — a `Content-Length` smaller than the bytes the client sent,
+    a terminated stream that ended early, a chunked body read under a different framing —
+    still parses into parts, because `email` accepts a missing close delimiter and hands
+    back whatever prefix it saw. The delimiter is the only thing in the body that says the
+    message ended where the sender meant it to, so it is checked here rather than inferred
+    from the parse. `message.defects` is not enough: a body missing only its final CRLF
+    reports no defect, and a body that never had a close delimiter is a defect only after
+    the fact.
+    """
+    boundary = message.get_boundary()
+    if not message.is_multipart() or not boundary:
+        return False
+    delimiter = b"--" + boundary.encode("latin-1") + b"--"
+    # A delimiter only counts at the start of a line: the first byte of the body, or after
+    # a CRLF. Otherwise image bytes could contain the sequence by accident.
+    return body.startswith(delimiter) or (b"\r\n" + delimiter) in body
+
+
+def _image_part(message):
+    """Return the bytes of the file part named `FIELD`, or None if the body has none.
+
+    A part without a filename is a plain form field and is skipped.
+    """
     for part in message.iter_parts():
         if part.get_filename() is None:
             continue
@@ -124,34 +189,66 @@ def make_app(*, extractor=stub_extract):
                 "body must be multipart/form-data with one image file part",
             )
 
-        try:
-            length = int(environ.get("CONTENT_LENGTH", ""))
-        except ValueError:
-            return _error(
-                start_response,
-                "411 Length Required",
-                "length_required",
-                "Content-Length is required",
-            )
         # A declared length below 1 is refused here, not passed to `read`: a negative
         # length raises ValueError out of `read` and became a 500, and a zero length
         # reached the multipart parser as a body with no parts. Neither is a request
-        # the route can answer, so both take the same 413 as an oversized one.
-        if length < 1 or length > MAX_UPLOAD_BYTES:
+        # the route can answer, so both take the same 413 as an oversized one. An absent
+        # length is 411 unless the server says the stream is terminated, in which case
+        # there is a body to read and the cap below bounds it.
+        declared = environ.get("CONTENT_LENGTH", "")
+        if environ.get("wsgi.input_terminated") and not declared:
+            length = None
+        else:
+            try:
+                length = int(declared)
+            except ValueError:
+                return _error(
+                    start_response,
+                    "411 Length Required",
+                    "length_required",
+                    "Content-Length is required",
+                )
+            if length < 1 or length > MAX_UPLOAD_BYTES:
+                return _error(
+                    start_response,
+                    "413 Content Too Large",
+                    "too_large",
+                    f"body must declare 1 to {MAX_UPLOAD_BYTES} bytes, got {length}",
+                )
+
+        body, over_cap = _read_body(environ["wsgi.input"], length)
+        if over_cap:
+            # The bytes that arrived, not the header, are what the cap refused. This is the
+            # only branch a terminated stream can be stopped by, and it also holds if a
+            # server hands the app more than the length it declared.
             return _error(
                 start_response,
                 "413 Content Too Large",
                 "too_large",
-                f"body must declare 1 to {MAX_UPLOAD_BYTES} bytes, got {length}",
+                f"body exceeds {MAX_UPLOAD_BYTES} bytes",
             )
-
-        body = environ["wsgi.input"].read(length)
-        if len(body) != length:
+        if length is not None and len(body) < length:
             return _error(
-                start_response, "400 Bad Request", "short_body", "body shorter than Content-Length"
+                start_response,
+                "400 Bad Request",
+                "short_body",
+                f"body shorter than the declared {length} bytes: got {len(body)}",
             )
 
-        payload = _uploaded_file(content_type, body)
+        message = _parse_multipart(content_type, body)
+        if not _is_complete(body, message):
+            # A prefix of a multipart body parses into a part, so the parse alone cannot
+            # tell a whole upload from a truncated one. Every framing path that leaves
+            # bytes behind lands here: a Content-Length below the bytes sent, a terminated
+            # stream that ended early, a chunked body read on someone else's boundary.
+            return _error(
+                start_response,
+                "400 Bad Request",
+                "truncated_body",
+                "body ended before the multipart close delimiter",
+            )
+
+        payload = _image_part(message)
         if payload is None:
             return _error(
                 start_response,

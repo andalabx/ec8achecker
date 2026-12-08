@@ -19,13 +19,30 @@ contract, carrying `error`, `field` naming the offending property (for a missing
 property, the name of the absent key), the failing `path` and the schema's `message`; `413`
 with `error: "image_too_large"` when the image header declares more than the reader's pixel
 budget, carrying `width`, `height`, `pixels`, `max_pixels` and `max_side` and refused before
-any decode; `400` when the body has no `image` file part or the part is empty; `415` when the
-body is not multipart; `411` when `Content-Length` is absent or not a number; `413` with
-`error: "too_large"` when the declared length is below 1 or over 20 MiB, refused before the
-body is read; `405` for a method other than POST; `404` for any other path.
+any decode; `400` with `error: "truncated_body"` when the body ends before the multipart
+close delimiter, `error: "short_body"` when it ends before the declared `Content-Length`,
+`error: "no_image_part"` when there is no `image` file part and `error: "empty_image"` when
+that part is empty; `415` when the body is not multipart; `411` when `Content-Length` is
+absent or not a number and the server has not signalled a terminated stream; `413` with
+`error: "too_large"` when a declared length is below 1 or over 20 MiB, or when the bytes
+that arrive pass 20 MiB; `405` for a method other than POST; `404` for any other path.
 
 The two 413s are different keys on purpose: `too_large` is about the request, `image_too_large`
 is about the image the header describes.
+
+The upload cap is applied to bytes counted as they arrive, not to the header alone. The body
+is read in 64 KiB chunks, the read stops one byte past `MAX_UPLOAD_BYTES`, and the first byte
+past it is a 413 `too_large`; a declared `Content-Length` over the cap is refused before the
+read as well. A server that sets `wsgi.input_terminated` and sends no `Content-Length` is read
+to the same cap. A body is only answered 200 when it carries its closing `--<boundary>--`
+delimiter, so a request that declares less than it sends — which every framing that trusts a
+prefix produces — is a 400 and not a record built from a fragment of the upload.
+
+What this does not do: the multipart parser still holds the body and three copies of it
+(`_parse_multipart` concatenates the MIME header and the body, `parsebytes` copies, and
+`get_payload(decode=True)` copies the part), so one admitted 20 MiB upload still peaks near
+244 MiB of heap. Bounding that needs a streaming parse into the temp file, which is T378-F2's
+second half and not part of this route's cap.
 
 The route is a plain WSGI callable built by `make_app(extractor=...)`. `extractor` is the
 reader's own seam and is passed straight to `reader.extract`, which is how the 422 test injects
