@@ -34,9 +34,10 @@ waitress, on the port the tunnel targets. Three facts carry it:
   `git merge-base --is-ancestor e7cd51b t600-bearer-early-reject` exits **0**,
   `git merge-base e7cd51b t600-bearer-early-reject` prints e7cd51b itself, and
   `git rev-list --count e7cd51b..t600-bearer-early-reject` is **0** at that moment because the
-  branch tip *is* e7cd51b. After this document's commit lands the count is 1 and the exit code stays
-  0; section 8 records both runs. e7cd51b is e7cd51b's child 7474a69's parent, and the code commit
-  is one commit below it: `git rev-list --count 7474a69..e7cd51b` is **1**.
+  branch tip *is* e7cd51b. Every commit this ticket adds above the target raises that count by one and
+  leaves the exit code at 0; section 8 records the measurements. e7cd51b's first parent is the code
+  commit 7474a69, and the distance between the two is **1**:
+  `git rev-list --count 7474a69..e7cd51b`.
 
 The T621 change had been finished and reported but left uncommitted in the worktree. A handoff
 cannot name an uncommitted file, so landing it was the first step of this ticket: 7474a69 carries
@@ -228,11 +229,18 @@ row>..<this row>`, with edda3d3 standing in for the first row.
 | `t588-extract-bearer-token` | 7e40311 | ad36f74 | 4 | evidence: put the bearer tip in the deploy handoff with the ancestry chain (T599) |
 | `t600-bearer-early-reject` | e7cd51b | 7474a69 | 5 | evidence: the gate under the supervisor at 7474a69, killed and restarted (T621) |
 
-1+1+2+1+2+3+4+5 = **19**, which is `git rev-list --count edda3d3..t600-bearer-early-reject eb44827`.
-The branch alone is 18, because eb44827 is a second leaf above the b33055a fork and contributes one
-commit the chain does not contain. The three commits this ticket leaves above e7cd51b - this
-document, the ancestry transcript, and the correction that follows them - take the last row to 8 and
-the union to 22, so every commit in the set is still counted exactly once by the column.
+1+1+2+1+2+3+4+5 = **19**, which is `git rev-list --count edda3d3..e7cd51b eb44827` read at the
+handoff target, and 18 for the branch alone (`git rev-list --count edda3d3..e7cd51b`), because
+eb44827 is a second leaf above the b33055a fork and contributes one commit the chain does not
+contain. Every commit after e7cd51b adds one to the last row and one to the union, so the totals
+are read at the tip rather than quoted here:
+
+    $ git rev-list --count e7cd51b..t600-bearer-early-reject   # how far the last row has grown
+    $ git rev-list --count 7e40311..t600-bearer-early-reject   # the last row as a whole
+    $ git rev-list --count edda3d3..t600-bearer-early-reject eb44827   # the union
+
+Each commit in the set is still counted exactly once by the column, which is what makes the order
+in the next list the order that transfers each object once.
 
 Push order is the eight refspecs above, trunk first, leaves last:
 
@@ -252,7 +260,7 @@ The remote, read at 17:05Z:
 Fifteen heads, none named `t600-bearer-early-reject`, `main` still at edda3d3. Nothing has been
 pushed.
 
-## 7. The two commits this ticket added
+## 7. The two commits that land the T621 change
 
     7474a69  parent 63aa97c  tunnel: supervise the T600 gate on 18000 and make the gate the default target (T621)
     e7cd51b  parent 7474a69  evidence: the gate under the supervisor at 7474a69, killed and restarted (T621)
