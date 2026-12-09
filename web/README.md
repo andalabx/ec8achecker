@@ -73,10 +73,13 @@ anything was read off the sheet. `reader/README.md` states the same limitation.
 
 `web/wsgi.py` binds the app as `application`, the name gunicorn loads when it is given none:
 `gunicorn web.wsgi:application`. `scripts/serve_prod.sh` starts it on loopback, choosing
-gunicorn, then waitress, then `wsgiref`, and printing which one ran. Neither production
-server is installed on the build host, so what has been exercised is the wsgiref branch: one
-request, one process, `200`, recorded in `evidence/T432_WSGI_ENTRY.md`. There is still no
-gunicorn or waitress config file, no supervisor, no TLS and no proxy.
+gunicorn, then waitress, then `wsgiref`, and printing which one ran. waitress is pinned in
+`requirements-server.txt` and installed in the repo `.venv` for the T447 probe; the host's
+system interpreters still do not have it, so outside that venv the wsgiref branch is the
+fallback. The waitress branch has one recorded run: 20 sequential requests alternating the
+valid fixture with all three hostile fixtures, with p50, p95, peak RSS and the temp-file
+check in `reports/extract_load20_waitress.txt`. There is still no gunicorn or waitress
+config file, no supervisor, no TLS and no proxy.
 
 ## What is deliberately not here yet
 
