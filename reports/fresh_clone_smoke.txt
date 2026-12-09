@@ -1,0 +1,237 @@
+T509 fresh-clone smoke of 3ae1940, 9 December 2026
+Author: Liskov Anda, AndaLabX. Scope: clone, install the pinned production set, run make
+check-smoke under python3.12 and python3.14, and check the tree for host-path dependence. No
+push, no deploy.
+
+RESULT
+A fresh clone of 3ae1940 with only requirements-prod.txt installed passes make check-smoke
+under python3.12: exit 0, status 200, 1122 bytes, sha256
+f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1. The same fresh clone
+cannot be provisioned on python3.14 from that pinned file, because the rpds-py entry pins the
+hash of the CPython 3.12 wheel only and pip refuses the cp314 wheel. The 3.14 leg of this
+ticket is therefore not proved from the pinned set: its install exits 1 and make check-smoke
+exits 2. A separate, clearly labelled diagnostic install with the same versions and the hash
+gates removed passes the identical smoke on 3.14, which locates the blocker in the pin and not
+in the application.
+
+ENVIRONMENT
+  host                Linux 6.8.0-147-generic x86_64
+  source repository   /home/liskov/work/repos/naijaocr (no network remote configured)
+  commit under test   3ae194027021f6df247aad935b4ec06fbf99b172
+                      "evidence: hand the deploy off at b67d9f7 with both interpreters green (T506)"
+  clone root          /home/liskov/.hermes/cache/scratch/t509/clone312, /home/liskov/.hermes/cache/scratch/t509/clone314
+  run time            2026-12-09 07:35 WAT (06:35 UTC)
+  interpreters        python3.12 = CPython 3.12.3 (system)
+                      python3.14 = CPython 3.14.9 (host environment venv, first on PATH)
+
+METHOD
+Both clones are made from the local repository and checked out detached at 3ae1940, so the
+tree under test is the ticket's commit and nothing else. In each clone the virtual environment
+is created at .venv, which is the path scripts/smoke.sh probes first, so make check-smoke needs
+no arguments. Only requirements-prod.txt is installed. No requirements-dev.txt, no pytest, no
+editable install of the project.
+
+  git clone /home/liskov/work/repos/naijaocr clone312
+  cd clone312 && git checkout 3ae1940
+  python3.12 -m venv .venv
+  .venv/bin/python -m pip install -r requirements-prod.txt
+  make check-smoke
+
+The 3.14 lane is the same sequence with python3.14.
+
+LEG 1, python3.12: exit 0 for install, exit 0 for make check-smoke
+
+  pip install: exit 0, pip 24.0, all seven distributions installed from the pinned hashes:
+    attrs 26.1.0, jsonschema 4.26.0, jsonschema-specifications 2025.9.1, referencing 0.37.0,
+    rpds-py 2026.9.1 (cp312-cp312-manylinux_2_17_x86_64), typing-extensions 4.16.0,
+    waitress 3.0.2
+  pip check: "No broken requirements found."
+
+  Transcript of make check-smoke (log /home/liskov/.hermes/cache/scratch/t509/logs/smoke312.log, sha256 38c7e85c0e4cf09b1d26044025c2fe98efda1e23bae6e2549136c91599116ac6):
+
+scripts/smoke.sh 
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           3ae194027021 evidence: hand the deploy off at b67d9f7 with both interpreters green (T506)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/.hermes/cache/scratch/t509/clone312/.venv/bin/python 3.12.3
+  waitress           3.0.2
+  fixture            /home/liskov/.hermes/cache/scratch/t509/clone312/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            /home/liskov/.hermes/cache/scratch/t509/clone312/.venv/bin/python -m waitress --listen=127.0.0.1:40837 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2307118
+  bind               http://127.0.0.1:40837
+  log: INFO:waitress:Serving on http://127.0.0.1:40837
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/.hermes/cache/scratch/t509/clone312/fixtures/sample_sheet_stub.png http://127.0.0.1:40837/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 06:34:15 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+  Exit code: 0. Status 200, Server: ec8achecker, 1122 bytes, body sha256 f23881b5...5363f1.
+
+LEG 2, python3.14: install exits 1, so the smoke cannot run
+
+  pip install of requirements-prod.txt: exit 1 (log /home/liskov/.hermes/cache/scratch/t509/logs/pip314.log,
+  sha256 1effed412a5d593fa6f8470c8cdc98b6ab10303c673a2f68f92e62d218bc317d):
+
+    Collecting rpds-py==2026.9.1
+      Downloading rpds_py-2026.9.1-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+    ERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE.
+        rpds-py==2026.9.1:
+            Expected sha256 addeda51556dac7c1a2f14cda62db8b621cd12afba3091d03a96c72932387eab
+                 Got        eac2f5dbafd585dfe31f86a23ebf0d3ba480a9d49ebc87947267b5608d4ea0cd
+
+  The install is atomic, so the 3.14 environment holds nothing but pip 26.2.2. The other six
+  distributions are pure Python and would install; rpds-py alone is the refusal.
+
+  make check-smoke in that clone: exit 2 (log /home/liskov/.hermes/cache/scratch/t509/logs/smoke314_pinned.log,
+  sha256 bb7051e9941dea9970f933e9f1d98518be8db4221f7a878a578055e1d6a18ebe):
+
+scripts/smoke.sh 
+smoke: no interpreter with waitress; pass --python /srv/ec8achecker/venv/bin/python
+make: *** [Makefile:47: check-smoke] Error 2
+
+  The script found no interpreter with waitress: the 3.14 venv is empty and python3 on PATH,
+  which is 3.14.9, cannot import waitress either. There is no 3.14 interpreter on this host
+  that both carries waitress and was built from requirements-prod.txt, so no 3.14 smoke run
+  exists that this ticket can call proved.
+
+DIAGNOSTIC, python3.14 with the hash gates removed (not evidence for the pinned claim)
+To separate "the pin is 3.12-only" from "the app is broken on 3.14", a third environment was
+built from the same file with only the --require-hashes, --only-binary and --hash lines
+removed, so pip resolved the identical version pins to cp314 wheels. Versions installed:
+attrs 26.1.0, jsonschema 4.26.0, jsonschema-specifications 2025.9.1, referencing 0.37.0,
+rpds-py 2026.9.1, typing-extensions 4.16.0, waitress 3.0.2. Install exit 0, pip 26.2.2.
+This is a deliberate departure from the ticket's "install only the pinned requirements-prod.txt"
+and it proves nothing about the pinned file. It answers one question only: whether the app and
+its version pins work on 3.14.
+
+  make check-smoke SMOKE_ARGS="--python .venv314diag/bin/python": exit 0
+  (log /home/liskov/.hermes/cache/scratch/t509/logs/smoke314_diag.log, sha256 abea60a77f76168a121f8ac210e9770f906ea5122ebec5e036ed0b9af3d73aa6)
+
+scripts/smoke.sh --python .venv314diag/bin/python
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           3ae194027021 evidence: hand the deploy off at b67d9f7 with both interpreters green (T506)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/.hermes/cache/scratch/t509/clone314/.venv314diag/bin/python 3.14.9
+  waitress           3.0.2
+  fixture            /home/liskov/.hermes/cache/scratch/t509/clone314/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            .venv314diag/bin/python -m waitress --listen=127.0.0.1:34805 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2307842
+  bind               http://127.0.0.1:34805
+  log: INFO:waitress:Serving on http://127.0.0.1:34805
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/.hermes/cache/scratch/t509/clone314/fixtures/sample_sheet_stub.png http://127.0.0.1:34805/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 06:35:09 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+  Status 200, 1122 bytes, body sha256 f23881b5...5363f1, interpreter 3.14.9.
+
+  Conclusion: the application, the schema and the pinned versions all serve the pinned body on
+  3.14. The hash pin on rpds-py is the only thing that stops a 3.14 install, which is what the
+  comment at requirements-prod.txt lines 32 to 35 says will happen.
+
+SELF-CONTAINMENT AND HOST PATHS
+The 3.12 run reads nothing outside the clone. The fixture, the schema, web.wsgi, reader and the
+waitress module all resolve under the clone root. The only outside path the script touches is
+the work directory from mktemp under TMPDIR, which the trap removes on exit. No environment
+variable is needed to make the run work, and no path in the repository points at a file the
+clone does not contain.
+
+A grep of the checkout for absolute paths found four hits, none of which changes the result
+above:
+
+  scripts/verify_change.py line 13   REPO = "/home/liskov/work/repos/naijaocr". A development
+                                     helper that runs pytest. It is not a make target, is not
+                                     reachable from check or check-smoke, and does not run in
+                                     the smoke. It is still a hardcoded author path in a
+                                     committed file and would fail anywhere else.
+  scripts/smoke.sh line 107          the string "/srv/ec8achecker/venv/bin/python" appears only
+                                     inside the die message printed when no interpreter has
+                                     waitress. It is a hint, not a path the script reads.
+  deploy/ec8achecker.service lines 2, 5, 15, 20, 40
+                                     /srv/ec8achecker is the deployment layout the unit is
+                                     written for, and the file says it is a draft not installed
+                                     on any host.
+  requirements-prod.txt line 11      /home/liskov/work/repos/naijaocr/.venv in a comment that
+                                     records where the wheel hashes were read from.
+
+Two operational findings from the run itself:
+
+  make check-smoke PYTHON=.venv312/bin/python does not select an interpreter. In the Makefile
+  PYTHON is bound to the check target only; the check-smoke recipe passes SMOKE_ARGS alone. The
+  observed effect is the exit 2 above, with the script falling back to its own probe of
+  .venv, then python3.12, then python3. Only SMOKE_ARGS="--python ..." reaches the script.
+
+  smoke.sh accepts any interpreter that can import waitress. It does not check that the
+  interpreter came from requirements-prod.txt. reports/t506_fresh_matrix/314.txt shows the
+  previous 3.14 pass ran on /opt/hermes-agent/.../venv/bin/python3.14, a host environment
+  outside the repository with packages that were installed for other purposes. That pass was
+  green, but it was not a pass of the pinned production set on 3.14, and it cannot be
+  reproduced from a fresh clone today because that interpreter no longer imports waitress.
+
+VERIFICATION STATUS
+  install requirements-prod.txt, python3.12     exit 0
+  make check-smoke, python3.12                  exit 0, 200, 1122 bytes, f23881b5...5363f1
+  install requirements-prod.txt, python3.14     exit 1, hash refusal on rpds-py
+  make check-smoke, python3.14                  exit 2, no interpreter with waitress
+  app serves the pinned body on 3.14            exit 0, unpinned diagnostic only
+  no absolute host path on the smoke path       clean, by grep and by the transcript
+  no push, no deploy                            nothing was pushed or deployed
+
+WHAT IS LEFT
+The 3.14 leg needs a decision and one of two changes, both outside this ticket:
+
+  1. Resolve requirements-prod.txt for 3.14, which means adding the cp314 wheel hash
+     eac2f5dba... to rpds-py and committing the re-resolved file, as the file's own comment
+     instructs. The other six entries are pure Python and install unchanged on 3.14, so
+     rpds-py is the only line that needs a new hash. Then the smoke can run under both
+     interpreters from the pins.
+  2. Or declare the production set 3.12-only and say so in the runbook and in requirements-prod.txt,
+     so nobody repeats the T506 3.14 attempt against a file that refuses to install there.
+
+Separately, the Makefile should forward PYTHON to scripts/smoke.sh so that the documented
+`make check-smoke PYTHON=...` form does what an operator expects.
+
+BLOCKER
+No cp314 hash exists in the pinned requirements-prod.txt for rpds-py, and adding one is a
+change to the dependency pin, which this ticket excludes. Until that hash is added, or the 3.12-only
+target of the pin is made explicit, the 3.14 leg cannot be proved from a fresh clone.
+
+ARTIFACTS
+  this report          /home/liskov/work/repos/naijaocr/reports/fresh_clone_smoke.txt
+  raw logs             /home/liskov/.hermes/cache/scratch/t509/logs/ (pip312.log, smoke312.log, pip314.log, smoke314_pinned.log,
+                       pip314_diag.log, smoke314_diag.log)
+  clones               /home/liskov/.hermes/cache/scratch/t509/clone312, /home/liskov/.hermes/cache/scratch/t509/clone314
