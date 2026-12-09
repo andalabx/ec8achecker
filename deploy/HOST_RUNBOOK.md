@@ -58,6 +58,16 @@ old check-only behaviour is kept behind `EC8A_ORIGIN_SUPERVISE=0` for a host whe
 origin. Section 12's line about an unsupervised origin is revised to match. The transcript is
 `reports/tunnel_supervisor_origin_death.txt`. Nothing else in this file changed in that ticket.
 
+Amended by T592 (engineering) on branch `t588-extract-bearer-token`: section 5.1 is new and carries
+the token `POST /extract` now requires: how the unit gets it (an `EnvironmentFile=`, not an
+`Environment=` line), how to rotate it (a restart, because the app reads it once at import), and
+what each failure looks like (a unit that refuses to start without it, and a 401 beside a 200
+`/health`). Section 4 sends the operator to that block before the first start, section 9's hand
+`curl` sends the header, and section 12 stops claiming there is no authentication. The four live
+results behind that wording were taken from a fresh clone of this branch at `1164f4b`, not from the
+working tree, and are in `evidence/BEARER_GUARD.md`. Nothing else in this file changed in that
+ticket.
+
 Scope: documents and config only. Nothing was installed beyond the venv T447 built, nothing was
 pushed and nothing was deployed. No host in this fleet has the layout below; the unit is a draft
 that has been parsed, not enabled.
@@ -142,6 +152,12 @@ absolute shebang), which is why section 4 runs `python -m waitress` and never
     /srv/ec8achecker/venv/bin/python -m pip check
 
     ln -sfn /srv/ec8achecker/releases/$SHA /srv/ec8achecker/current
+
+Before the first start, create the token file: the app refuses to build without it, so
+`systemctl enable --now` below would leave a `failed` unit and a restart loop. The block that writes
+`/etc/ec8achecker/extract-token`, and the drop-in that hands it to the unit, are in section 5.1; run
+them before this `install`.
+
     install -m 0644 /srv/ec8achecker/current/deploy/ec8achecker.service \
         /etc/systemd/system/ec8achecker.service
     systemctl daemon-reload
@@ -176,6 +192,130 @@ the same reason the route needs it.
 this unit: `Command /srv/ec8achecker/venv/bin/python is not executable: No such file or
 directory` — the host layout does not exist here. No syntax, section or directive error is
 reported, so the file parses; it has never been started by systemd.
+
+### 5.1 The bearer token: provisioning, rotation, failure
+
+`POST /extract` now requires an `Authorization` header with the `Bearer` scheme and the value of
+`EC8A_EXTRACT_TOKEN` as its credential. That token is read once when the app is built (`make_app` in
+`web/service.py`). There is no default and no fallback:
+a process without the variable raises `RuntimeError: EC8A_EXTRACT_TOKEN is not set; refusing to start
+with an unauthenticated /extract` and serves nothing, and a blank value is the same fact as an unset
+one. `GET /health` is not gated, so the readiness probe in section 8.1 keeps answering while the
+extract route is locked.
+
+The four answers, measured from a fresh clone of this branch at `1164f4b` with one waitress 3.0.2
+process under this unit's flags, and the fixture section 9 uses:
+
+| request | status | body |
+|---|---|---|
+| `POST /extract`, no `Authorization` | 401, `Www-Authenticate: Bearer realm="/extract"` | 66 B, `{"error": "unauthorized", "message": "a bearer token is required"}` |
+| `POST /extract`, `Bearer <wrong>` | 401, same header and body | the same 66 B, byte for byte |
+| `POST /extract`, `Bearer <right>` | 200 | 1122 B, sha256 `f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1` |
+| `GET /health`, no `Authorization` | 200 | 132 B, `status` `ok` |
+
+The 401 leaves no temp file: the gate runs before `Content-Type`, before `Content-Length` and before
+`wsgi.input` is read, so a 20 MiB body sent without the token costs one header comparison and writes
+nothing. The transcript, with the clone's provenance and the temp-file count, is
+`evidence/BEARER_GUARD.md`.
+
+Provisioning, as root, once per host and before the first start:
+
+    install -d -m 0700 -o root -g root /etc/ec8achecker
+    umask 077
+    TMP=$(mktemp /etc/ec8achecker/.extract-token.XXXXXX)
+    printf 'EC8A_EXTRACT_TOKEN=%s\n' \
+        "$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" > "$TMP"
+    chown root:root "$TMP" && chmod 0600 "$TMP"
+    mv -T "$TMP" /etc/ec8achecker/extract-token
+
+The file is one `KEY=value` line, 0600 root:root, in a directory only root can enter. systemd reads
+it as PID 1 before it drops to `User=ec8a`, so the service user needs no read access to it and has
+none. The app's environment still holds the value, because that is how the route gets it, and root
+can read `/proc/<pid>/environ`; the mode protects the token from unprivileged users other than root
+and the service account, which is the only thing a file mode can protect it from. The draft unit has
+no `Environment=` or `EnvironmentFile=` line for this variable, so it needs one before it can ever
+start. A drop-in, rather than an edit, leaves the shipped unit alone and survives the
+`install -m 0644` in section 4:
+
+    install -d -m 0755 /etc/systemd/system/ec8achecker.service.d
+    printf '[Service]\nEnvironmentFile=/etc/ec8achecker/extract-token\n' \
+        > /etc/systemd/system/ec8achecker.service.d/10-extract-token.conf
+    systemctl daemon-reload
+
+Use the file, not `Environment=`. An `Environment=` value is printed by
+`systemctl show ec8achecker -p Environment` to any user and sits in a world-readable unit file under
+`/etc/systemd/system`, where this file is root-only. Root can still read the value out of
+`/proc/<pid>/environ`; nothing here defends against root.
+
+The value must be one token with no spaces and no quotes. `token_urlsafe` is safe for this. The app
+strips leading and trailing whitespace, so the newline `printf` writes is harmless; a space inside
+the value is not, because the route splits the header on the first space and compares whatever came
+before it. Do not put a second `EC8A_EXTRACT_TOKEN=` line in the file: systemd takes the last
+assignment and the earlier one is silently dead.
+
+Rotation is a restart, because the token is read once at build and `systemctl reload` is not defined
+for this unit. There is one shared secret and no overlap set, so no order is free of failed requests:
+a client moved to the new value gets 401 until the restart, and a client left on the old one gets 401
+from that moment. Choose the moment rather than the order, then:
+
+    TMP=$(mktemp /etc/ec8achecker/.extract-token.XXXXXX)
+    printf 'EC8A_EXTRACT_TOKEN=%s\n' \
+        "$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" > "$TMP"
+    chown root:root "$TMP" && chmod 0600 "$TMP"
+    mv -T "$TMP" /etc/ec8achecker/extract-token     # atomic: no window with half a file
+
+    systemctl restart ec8achecker                   # the step that changes what the route accepts
+
+    NEW=$(sed -n 's/^EC8A_EXTRACT_TOKEN=//p' /etc/ec8achecker/extract-token)
+    OLD='<the value clients send today>'
+    AUTH='Authorization: Bearer'
+
+    curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/health          # 200
+    curl -sS -o /dev/null -w '%{http_code}\n' -X POST \
+        -H "$AUTH $OLD" \
+        -F image=@fixtures/sample_sheet_stub.png http://127.0.0.1:8000/extract        # 401
+    curl -sS -X POST -H "$AUTH $NEW" \
+        -F image=@fixtures/sample_sheet_stub.png http://127.0.0.1:8000/extract \
+        | tee /tmp/rotated.json | sha256sum          # f23881b5436f...5363f1
+    wc -c < /tmp/rotated.json                       # 1122
+
+The restart drops in-flight uploads (section 10), so rotate between requests. Keep the previous value
+in a sealed record until every client has answered 200 with the new one: without it, a stale client
+and a leaked credential look the same, and the credential that should be revoked cannot be told from
+the one that must be restored.
+
+A rollback does not touch the token: it lives in `/etc`, not in a release, and section 11's symlink
+swap leaves it where it is. A release from before this gate ignores the variable entirely, so
+rolling back to one makes `POST /extract` unauthenticated again. Write that down before the swap,
+because the 200 that follows will not tell you.
+
+Failure lines:
+
+| symptom | what it is | first command |
+|---|---|---|
+| unit `failed`, journal ends `RuntimeError: EC8A_EXTRACT_TOKEN is not set; refusing to start with an unauthenticated /extract` | the file is missing or empty, or the drop-in is not loaded; the app refused to build and exited 1 | `ls -l /etc/ec8achecker/extract-token; systemctl cat ec8achecker` |
+| the unit restarts every 2 s and then stays `failed` | the same cause; `StartLimitBurst=5` in 60 s is spent | fix the file, `systemctl reset-failed ec8achecker`, start |
+| `/health` 200 and `/extract` 401 | not an outage: the process is up and the gate is working; the caller's credential is absent or wrong | repeat the client's request on loopback with the header spelled out, and compare |
+| every request 401 immediately after a deploy | the client was never given the token, sends `Basic`, or a proxy dropped the header | the loopback call above; 200 there puts the loss between client and app, not in the route |
+| 401 while the file holds the value the client sends | the process still has the pre-`mv` value: the restart did not happen or did not finish | `systemctl restart ec8achecker` |
+
+The route does not log failed authentication. A 401 is written nowhere, not to the journal and not
+to a file, so count them at the proxy, or add the access log section 12 still lists as absent. There
+is no lockout and no rate limit on guesses; the only bound is the server's own connection and timeout
+limits in section 6. Failed attempts cost one `hmac.compare_digest` and no disk.
+
+To check which value the running process holds without printing it, compare digests of the value and
+of the file's value, in that order:
+
+    PID=$(systemctl show -p MainPID --value ec8achecker)
+    tr '\0' '\n' < /proc/$PID/environ | sed -n 's/^EC8A_EXTRACT_TOKEN=//p' | tr -d '\n' | sha256sum
+    sed -n 's/^EC8A_EXTRACT_TOKEN=//p' /etc/ec8achecker/extract-token | tr -d '\n' | sha256sum
+
+Equal digests are the ordinary case. Unequal ones mean the file was rotated and the process was not
+restarted. Comparing lengths instead would not catch that: every `token_urlsafe(32)` is 43
+characters, so a rotation keeps the length and changes only the value. These lines need root, and the
+first prints the digest of an empty string when the variable is absent from the process, which is the
+case that also stops the unit from starting.
 
 ## 6. Request size and timeout limits
 
@@ -432,10 +572,17 @@ The request the target sends, written out for a hand run against the service alr
 unit's port:
 
     curl -sS -D /tmp/smoke.hdr -o /tmp/smoke.json -w '%{http_code}\n' \
-        -X POST -F image=@fixtures/sample_sheet_stub.png http://127.0.0.1:8000/extract
+        -X POST -H "Authorization: Bearer $EC8A_EXTRACT_TOKEN" \
+        -F image=@fixtures/sample_sheet_stub.png http://127.0.0.1:8000/extract
     sha256sum /tmp/smoke.json
 
-Its pass condition is the same: `200`, `Server: ec8achecker`, 1122 bytes, that sha256.
+Its pass condition is the same: `200`, `Server: ec8achecker`, 1122 bytes, that sha256. The header is
+not optional on this unit any more: without it the route answers `401` `unauthorized` and 66 bytes,
+which is neither a 415 nor a 200. `make check-smoke` above needs nothing from section 5.1, because it
+exports a throwaway value for the server it starts. This hand run sends whatever
+`EC8A_EXTRACT_TOKEN` the operator's shell holds, so set it from the host's file first:
+
+    export EC8A_EXTRACT_TOKEN=$(sed -n 's/^EC8A_EXTRACT_TOKEN=//p' /etc/ec8achecker/extract-token)
 
 That body is the record for sheet `024-13-04-006`, status `COMPLETE`, with keys `checks`, `fields`,
 `first_seen`, `image_sha256`, `provenance`, `rows`, `sheet_id`, `status`, `unread_rows`. The same
@@ -871,7 +1018,10 @@ Keep the last two releases and delete older ones by hand; nothing prunes them.
   `0.0.0.0:8000` without a terminator puts uploaded sheets on the wire in clear text.
 - An access log (section 7) and any per-request metric.
 - A wall-clock request deadline (section 6); waitress has none, the route has none.
-- Authentication, authorisation and rate limiting. One route, no identity, no quota.
+- Authentication beyond one shared bearer token, any authorisation, and rate limiting. `POST /extract`
+  is gated on `EC8A_EXTRACT_TOKEN` (section 5.1) and `GET /health` is not, but the token names no
+  client, is the same value for every caller, is written to no log, and has no quota, lockout or
+  per-client revocation: rotating it locks out everyone at once.
 - A part-header cap that holds at 64 KiB (section 6, second defect) — a code fix.
 - Cleanup of `/tmp/naijaocr-upload-*` after a hard kill.
 - Any systemd start, any `systemctl enable`, any restart policy under real load: the unit has been
