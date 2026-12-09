@@ -1,0 +1,60 @@
+T588 curl transcript: POST /extract, no token then token; GET /health
+date: 2026-12-09T14:33:45+01:00
+host: Linux 6.8.0-147-generic x86_64
+branch: t588-extract-bearer-token at bc9040ae716f
+python: Python 3.12.3, waitress 3.0.2
+token: t588-local-transcript (a loopback test value, not a credential for any host)
+
+$ env -u EC8A_EXTRACT_TOKEN .venv/bin/python -c "import web.wsgi"
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/home/liskov/work/repos/naijaocr/web/wsgi.py", line 32, in <module>
+    application = make_app()
+                  ^^^^^^^^^^
+  File "/home/liskov/work/repos/naijaocr/web/service.py", line 627, in make_app
+    token = _required_token()
+            ^^^^^^^^^^^^^^^^^
+  File "/home/liskov/work/repos/naijaocr/web/service.py", line 210, in _required_token
+    raise RuntimeError(
+RuntimeError: EC8A_EXTRACT_TOKEN is not set; refusing to start with an unauthenticated /extract
+exit status: 1
+
+$ EC8A_EXTRACT_TOKEN=t588-local-transcript .venv/bin/python -m waitress --listen=127.0.0.1:52393 --threads=4 --ident=ec8achecker web.wsgi:application
+server pid: 2646112, listening on 127.0.0.1:52393
+
+== 1. POST /extract with no Authorization header ==
+$ curl -sS -X POST -F image=@fixtures/sample_sheet_stub.png -D /home/liskov/.hermes/cache/scratch/t588-curl.EniWUX/h1 -o /home/liskov/.hermes/cache/scratch/t588-curl.EniWUX/b1 -w '%{http_code}' http://127.0.0.1:52393/extract
+status: 401
+response headers:
+  HTTP/1.1 401 Unauthorized
+  Content-Length: 66
+  Content-Type: application/json
+  Date: Wed, 09 Dec 2026 13:33:45 GMT
+  Server: ec8achecker
+  Www-Authenticate: Bearer realm="/extract"
+  
+response body (66 bytes): {"error": "unauthorized", "message": "a bearer token is required"}
+temp files left by the route: 0
+
+== 2. POST /extract with Authorization: Bearer <token> ==
+$ curl -sS -X POST -H 'Authorization: Bearer t588-local-transcript' -F image=@fixtures/sample_sheet_stub.png -D /home/liskov/.hermes/cache/scratch/t588-curl.EniWUX/h2 -o /home/liskov/.hermes/cache/scratch/t588-curl.EniWUX/b2 -w '%{http_code}' http://127.0.0.1:52393/extract
+status: 200
+response headers:
+  HTTP/1.1 200 OK
+  Content-Length: 1122
+  Content-Type: application/json
+  Date: Wed, 09 Dec 2026 13:33:45 GMT
+  Server: ec8achecker
+  
+response body: 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 3. GET /health with no Authorization header ==
+$ curl -sS -o - -w '%{http_code}' http://127.0.0.1:52393/health
+status: 200
+response body: {"commit": "bc9040ae716fc02fee5d60450e608130433d5c65", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+== 4. GET /extract with no Authorization header (method check still first) ==
+$ curl -sS -o - -w '%{http_code}' http://127.0.0.1:52393/extract
+status: 405
+response body: {"error": "method_not_allowed", "message": "/extract accepts POST only"}
+

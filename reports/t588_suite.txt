@@ -1,0 +1,90 @@
+test_every_required_key_is_present (tests.test_record_schema.RecordSchemaTest.test_every_required_key_is_present) ... ok
+test_sample_arithmetic_is_self_consistent (tests.test_record_schema.RecordSchemaTest.test_sample_arithmetic_is_self_consistent)
+The fixture must be arithmetically honest, or the checks block would lie. ... ok
+test_sample_record_satisfies_schema (tests.test_record_schema.RecordSchemaTest.test_sample_record_satisfies_schema) ... ok
+test_schema_is_valid_draft_2020_12 (tests.test_record_schema.RecordSchemaTest.test_schema_is_valid_draft_2020_12) ... ok
+test_wrong_fields_are_rejected (tests.test_record_schema.RecordSchemaTest.test_wrong_fields_are_rejected) ... ok
+test_extract_on_fixture_image_returns_a_schema_valid_record (tests.test_reader_extract.ExtractEntryPointTest.test_extract_on_fixture_image_returns_a_schema_valid_record) ... ok
+test_invalid_record_fails_with_the_schema_error (tests.test_reader_extract.ExtractEntryPointTest.test_invalid_record_fails_with_the_schema_error) ... ok
+test_a_1000x1160_image_passes_and_returns_the_record (tests.test_image_budget.PixelBudgetTest.test_a_1000x1160_image_passes_and_returns_the_record) ... ok
+test_a_body_without_a_parseable_header_is_refused_not_passed_on (tests.test_image_budget.PixelBudgetTest.test_a_body_without_a_parseable_header_is_refused_not_passed_on) ... ok
+test_header_only_20000x20000_is_rejected_before_the_extractor (tests.test_image_budget.PixelBudgetTest.test_header_only_20000x20000_is_rejected_before_the_extractor) ... ok
+test_the_guard_runs_before_any_pixel_read (tests.test_image_budget.PixelBudgetTest.test_the_guard_runs_before_any_pixel_read) ... ok
+test_the_limits_are_inclusive (tests.test_image_budget.PixelBudgetTest.test_the_limits_are_inclusive) ... ok
+test_the_route_answers_413_image_too_large_over_a_socket (tests.test_image_budget.RoutePixelBudgetTest.test_the_route_answers_413_image_too_large_over_a_socket) ... 127.0.0.1 - - [09/Dec/2026 14:33:30] "POST /extract HTTP/1.1" 413 212
+ok
+test_every_hostile_fixture_is_answered_from_fixtures_hostile (tests.test_hostile_fixtures.HostileFixtureRouteTest.test_every_hostile_fixture_is_answered_from_fixtures_hostile) ... 127.0.0.1 - - [09/Dec/2026 14:33:30] "POST /extract HTTP/1.1" 413 212
+127.0.0.1 - - [09/Dec/2026 14:33:30] "POST /extract HTTP/1.1" 413 303
+127.0.0.1 - - [09/Dec/2026 14:33:30] "POST /extract HTTP/1.1" 200 1122
+ok
+test_body_shorter_than_the_declared_length_is_400_with_the_counts (tests.test_web_http.BodyBoundaryTest.test_body_shorter_than_the_declared_length_is_400_with_the_counts) ... 127.0.0.1 - - [09/Dec/2026 14:33:30] "POST /extract HTTP/1.1" 400 89
+ok
+test_body_truncated_by_a_small_content_length_is_400 (tests.test_web_http.BodyBoundaryTest.test_body_truncated_by_a_small_content_length_is_400) ... 127.0.0.1 - - [09/Dec/2026 14:33:30] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [09/Dec/2026 14:33:31] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [09/Dec/2026 14:33:31] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [09/Dec/2026 14:33:31] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [09/Dec/2026 14:33:32] "POST /extract HTTP/1.1" 400 89
+ok
+test_terminated_stream_over_the_cap_is_413_on_bytes_read (tests.test_web_http.BodyBoundaryTest.test_terminated_stream_over_the_cap_is_413_on_bytes_read) ... ok
+test_terminated_stream_truncated_is_400 (tests.test_web_http.BodyBoundaryTest.test_terminated_stream_truncated_is_400) ... ok
+test_terminated_stream_within_the_cap_is_200 (tests.test_web_http.BodyBoundaryTest.test_terminated_stream_within_the_cap_is_200) ... ok
+test_extract_with_bearer_header_answers_200 (tests.test_web_http.ExtractAuthTest.test_extract_with_bearer_header_answers_200) ... 127.0.0.1 - - [09/Dec/2026 14:33:32] "POST /extract HTTP/1.1" 200 1122
+ok
+test_extract_without_bearer_header_answers_401_and_reads_no_body (tests.test_web_http.ExtractAuthTest.test_extract_without_bearer_header_answers_401_and_reads_no_body) ... ok
+test_negative_content_length_returns_413_with_too_large (tests.test_web_http.ExtractRouteTest.test_negative_content_length_returns_413_with_too_large) ... 127.0.0.1 - - [09/Dec/2026 14:33:32] "POST /extract HTTP/1.1" 413 82
+ok
+test_record_missing_a_required_field_returns_4xx_naming_the_field (tests.test_web_http.ExtractRouteTest.test_record_missing_a_required_field_returns_4xx_naming_the_field) ... 127.0.0.1 - - [09/Dec/2026 14:33:32] "POST /extract HTTP/1.1" 422 116
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 422: 'Unprocessable Content'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+ok
+test_record_that_breaks_the_contract_returns_422 (tests.test_web_http.ExtractRouteTest.test_record_that_breaks_the_contract_returns_422) ... 127.0.0.1 - - [09/Dec/2026 14:33:33] "POST /extract HTTP/1.1" 422 164
+ok
+test_uploaded_image_returns_200_and_a_body_that_validates (tests.test_web_http.ExtractRouteTest.test_uploaded_image_returns_200_and_a_body_that_validates) ... 127.0.0.1 - - [09/Dec/2026 14:33:33] "POST /extract HTTP/1.1" 200 1122
+ok
+test_valid_fixture_record_still_returns_200 (tests.test_web_http.ExtractRouteTest.test_valid_fixture_record_still_returns_200) ... 127.0.0.1 - - [09/Dec/2026 14:33:33] "POST /extract HTTP/1.1" 200 1122
+ok
+test_valid_upload_with_a_true_declared_length_returns_200 (tests.test_web_http.ExtractRouteTest.test_valid_upload_with_a_true_declared_length_returns_200) ... 127.0.0.1 - - [09/Dec/2026 14:33:34] "POST /extract HTTP/1.1" 200 1122
+ok
+test_zero_content_length_returns_413 (tests.test_web_http.ExtractRouteTest.test_zero_content_length_returns_413) ... 127.0.0.1 - - [09/Dec/2026 14:33:34] "POST /extract HTTP/1.1" 413 81
+ok
+test_health_is_ready_with_the_declared_commit (tests.test_web_http.HealthRouteTest.test_health_is_ready_with_the_declared_commit)
+A process told its sha answers 200 with that sha, not with a local guess. ... 127.0.0.1 - - [09/Dec/2026 14:33:35] "GET /health HTTP/1.1" 200 132
+ok
+test_health_is_unready_when_no_sha_resolves (tests.test_web_http.HealthRouteTest.test_health_is_unready_when_no_sha_resolves)
+A resolver that cannot read a sha is 503 unready, not 200 over a placeholder. ... 127.0.0.1 - - [09/Dec/2026 14:33:35] "GET /health HTTP/1.1" 503 104
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 503: 'Service Unavailable'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+ok
+test_health_reports_the_commit_and_both_limits (tests.test_web_http.HealthRouteTest.test_health_reports_the_commit_and_both_limits) ... 127.0.0.1 - - [09/Dec/2026 14:33:35] "GET /health HTTP/1.1" 200 132
+ok
+test_post_health_is_not_the_extract_route (tests.test_web_http.HealthRouteTest.test_post_health_is_not_the_extract_route) ... 127.0.0.1 - - [09/Dec/2026 14:33:36] "POST /health HTTP/1.1" 405 70
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 405: 'Method Not Allowed'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+127.0.0.1 - - [09/Dec/2026 14:33:36] "GET /healthz HTTP/1.1" 404 50
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 404: 'Not Found'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+ok
+test_a_70087_byte_part_header_block_is_413_too_large (tests.test_web_http.PartHeaderBoundTest.test_a_70087_byte_part_header_block_is_413_too_large) ... 127.0.0.1 - - [09/Dec/2026 14:33:36] "POST /extract HTTP/1.1" 413 84
+ok
+test_a_base64_part_decodes_to_the_same_bytes (tests.test_web_http.StreamedBodyTest.test_a_base64_part_decodes_to_the_same_bytes) ... ok
+test_a_part_before_the_image_is_skipped (tests.test_web_http.StreamedBodyTest.test_a_part_before_the_image_is_skipped) ... ok
+test_one_admitted_20_mib_body_peaks_under_60_mib (tests.test_web_http.StreamedBodyTest.test_one_admitted_20_mib_body_peaks_under_60_mib) ... ok
+test_the_bounded_reader_holds_one_chunk_and_stops_at_the_cap (tests.test_web_http.StreamedBodyTest.test_the_bounded_reader_holds_one_chunk_and_stops_at_the_cap) ... ok
+test_the_image_part_reaches_the_reader_byte_exact (tests.test_web_http.StreamedBodyTest.test_the_image_part_reaches_the_reader_byte_exact) ... ok
+test_the_temp_files_are_removed_on_the_refused_path (tests.test_web_http.StreamedBodyTest.test_the_temp_files_are_removed_on_the_refused_path) ... ok
+test_error_key_is_the_fixed_code (tests.test_web_error_keys.ContractErrorKeyTest.test_error_key_is_the_fixed_code) ... 127.0.0.1 - - [09/Dec/2026 14:33:37] "POST /extract HTTP/1.1" 422 164
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 422: 'Unprocessable Content'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+ok
+test_field_key_names_the_missing_required_property (tests.test_web_error_keys.ContractErrorKeyTest.test_field_key_names_the_missing_required_property) ... 127.0.0.1 - - [09/Dec/2026 14:33:37] "POST /extract HTTP/1.1" 422 116
+ok
+test_message_key_passes_the_schema_message_through (tests.test_web_error_keys.ContractErrorKeyTest.test_message_key_passes_the_schema_message_through) ... 127.0.0.1 - - [09/Dec/2026 14:33:37] "POST /extract HTTP/1.1" 422 145
+ok
+test_path_key_locates_a_nested_violation (tests.test_web_error_keys.ContractErrorKeyTest.test_path_key_locates_a_nested_violation) ... 127.0.0.1 - - [09/Dec/2026 14:33:37] "POST /extract HTTP/1.1" 422 150
+ok
+test_imports_cleanly_and_exposes_the_route (tests.test_wsgi_entry.WsgiEntryPointTest.test_imports_cleanly_and_exposes_the_route) ... ok
+
+----------------------------------------------------------------------
+Ran 44 tests in 8.165s
+
+OK
