@@ -1,0 +1,135 @@
+T612: fresh-clone check of the T600 early-reject commit
+=======================================================
+
+Date: 2026-12-09 16:51 WAT
+Commit under test: a6212af8fc3cad9d22541d6305866c47f0013724
+
+Result
+------
+
+Both targets are green from a clean clone. `make check` exited 0 with 51 tests run and OK.
+`make check-smoke` exited 0 with all four pinned figures matching: 200, Server ec8achecker,
+1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1. The
+clone's tracked tree was clean before the runs and clean after them. Nothing was committed
+and nothing was pushed.
+
+Why a6212af and not the branch tip
+----------------------------------
+
+The ticket names the early-reject commit, and the T600 report names a6212af as the change:
+"Commit `a6212af` on branch `t600-bearer-early-reject`, parent `7e40311`". The branch tip
+3cafe4a is its child and touches only evidence/DEPLOY_HANDOFF_BEARER.md and
+reports/t600_bearer_early_reject.md, so the Makefile, tests/, web/ and scripts/ trees at the
+two commits are identical. That is the whole diff:
+
+    $ git diff --stat a6212af 3cafe4a
+     evidence/DEPLOY_HANDOFF_BEARER.md   |   4 +-
+     reports/t600_bearer_early_reject.md | 119 ++++++++++++++++++++++++++++++++++++
+     2 files changed, 122 insertions(+), 1 deletion(-)
+
+Clone and sha
+-------------
+
+    source              /home/liskov/work/repos/naijaocr (branch t600-bearer-early-reject, 3cafe4a)
+    clone               /home/liskov/.hermes/cache/scratch/t612/naijaocr-clone
+    command             git clone /home/liskov/work/repos/naijaocr naijaocr-clone
+    default branch      t600-bearer-early-reject (origin/HEAD points at it)
+    checkout            git checkout --detach a6212af
+    HEAD                a6212af8fc3cad9d22541d6305866c47f0013724
+    commit date         2026-12-09 16:09:01 +0100
+    author              Liskov Anda <liskov@andalabx.com>
+    subject             front: refuse a wrong-token POST /extract from the headers,
+                        before waitress buffers it (T600)
+    git status           clean before the runs and clean after them
+
+The clone came from the local repository because the github remote does not carry the
+commit. In the source repository `git log --oneline -1 github/main` gives edda3d3 and
+`git branch -r --contains a6212af` prints nothing. No push was performed.
+
+Interpreter and dependency closure
+----------------------------------
+
+    host OS             Linux 6.8.0-147-generic x86_64
+    host python3        CPython 3.14.9 (the Makefile's default PYTHON)
+    host python3.12     CPython 3.12.3
+    venv interpreter    CPython 3.12.3, pip 26.3
+
+Host python3 cannot import waitress, so a bare `make check` would stop at import before
+running a test. The clone carries no .venv because it is gitignored, so one was built
+inside the clone, as in the T567 fresh-clone proof:
+
+    python3.12 -m venv .venv                                                  exit 0
+    .venv/bin/python -m pip install --require-hashes -r requirements-prod.txt exit 0
+    .venv/bin/python -m pip install 'Pillow>=10,<14'                          exit 0
+
+Installed closure, from `pip freeze`: attrs 26.1.0, jsonschema 4.26.0,
+jsonschema-specifications 2025.9.1, pillow 13.0.0, referencing 0.37.0, rpds-py 2026.9.1,
+typing_extensions 4.16.0, waitress 3.0.2.
+
+make check
+----------
+
+    $ make check PYTHON=.venv/bin/python
+    Ran 51 tests in 9.777s
+
+    OK
+    exit code 0
+
+The target runs the eight files in TEST_FILES under the standard library runner. Test
+methods per file at this commit, counted from the source:
+
+    tests/test_record_schema.py       5
+    tests/test_reader_extract.py      2
+    tests/test_image_budget.py        6
+    tests/test_hostile_fixtures.py    1
+    tests/test_web_http.py           25
+    tests/test_web_error_keys.py      4
+    tests/test_wsgi_entry.py          1
+    tests/test_web_front.py           7
+    ------------------------------------
+    total                            51
+
+The 51 methods match the runner's "Ran 51 tests", so no test was skipped or missed.
+
+make check-smoke
+----------------
+
+    $ make check-smoke
+      interpreter        .../naijaocr-clone/.venv/bin/python 3.12.3
+      waitress           3.0.2
+      tree HEAD          a6212af8fc3c front: refuse a wrong-token POST /extract ...
+      status         PASS     200
+      Server header  PASS     ec8achecker
+      body bytes     PASS     1122
+      body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+    RESULT PASS
+    exit code 0
+
+The script picked the clone's .venv interpreter itself, since that is the first candidate in
+scripts/smoke.sh. It started waitress on a free loopback port with the service unit's flags,
+posted fixtures/sample_sheet_stub.png once, and compared status, Server header, byte count
+and sha256 against the figures pinned in the script. All four matched. The smoke run's own
+"tree" line names a6212af, so the response belongs to the commit under test.
+
+Tree integrity
+--------------
+
+`git status --porcelain` in the clone printed nothing both before and after the runs
+(`wc -l` gives 0). PYTHONDONTWRITEBYTECODE=1 was exported for `make check`; the .venv is
+covered by .gitignore. No tracked file changed, no commit was created and no remote was
+written. The clone's only remote is the local path it was cloned from.
+
+Pinned file hashes at a6212af
+-----------------------------
+
+    sha256 d465707b73708d4a52545b3101b5fa1603a94ebc7274bd83796728e6880b5798  web/front.py
+    sha256 9895314b757c72405888a326902170ee755a586c85f7bddc81df36f787f0b812  web/auth.py
+    sha256 8cfad5bfe1ed788935f80904541ced5cdf560df4459b2ad7a51017780bcb2745  tests/test_web_front.py
+    sha256 cbe9c203ba0c0b9ee047a6f434f61849fbbc6012903f4f731f6cb871062b299d  Makefile
+    sha256 f3e6cea38e941dd64004dee997508dc731d2697a836f37ebea81e6d346ba187c  scripts/smoke.sh
+
+What remains
+------------
+
+Nothing for T612. The commit is not on the github remote; publishing it is a separate
+decision and was not part of this ticket.
