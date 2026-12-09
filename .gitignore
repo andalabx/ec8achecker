@@ -13,10 +13,11 @@ build/
 # scripts/tunnel_restart.sh and belong to the running host, not to the repository.
 reports/tunnel.pid
 reports/tunnel_origin.pid
+reports/tunnel_origin.log
+reports/tunnel_origin.lock
 reports/tunnel_url.txt
 reports/tunnel_url.prev.txt
 reports/tunnel_cloudflared.log
-reports/tunnel_origin.log
 reports/tunnel_probe_body.txt
 reports/tunnel_probe_head.txt
 # The same state for the T549 supervisor: its pid, exit status, event log, incarnation table and

@@ -51,6 +51,13 @@ that is where the pointer's target sits. The commands were then followed from a 
 nothing on :8140 and no tunnel, and the run is `reports/runbook_coldstart_from_text.txt`. Nothing
 else in this file changed in that ticket.
 
+Amended by T557 (engineering) on branch `t557-origin-death`: section 10.2 now says the supervisor
+starts the origin itself when it is down and watches its `/health` while cloudflared runs, so one
+`start` brings both halves up and a dead waitress is replaced on the same tunnel pid and URL; the
+old check-only behaviour is kept behind `EC8A_ORIGIN_SUPERVISE=0` for a host where systemd owns the
+origin. Section 12's line about an unsupervised origin is revised to match. The transcript is
+`reports/tunnel_supervisor_origin_death.txt`. Nothing else in this file changed in that ticket.
+
 Scope: documents and config only. Nothing was installed beyond the venv T447 built, nothing was
 pushed and nothing was deployed. No host in this fleet has the layout below; the unit is a draft
 that has been parsed, not enabled.
@@ -625,13 +632,29 @@ real exit status and not a guess — records the pid and the URL in the two file
 the child exits it logs the reason with that status, waits `EC8A_RESTART_DELAY`, and starts a new
 tunnel. The hostname changes, because it is still a quick tunnel.
 
+The origin is the other half of the pair, and since T557 the supervisor owns it too by default. If
+`GET http://127.0.0.1:$EC8A_ORIGIN_PORT/health` is not 200 at startup, `start` launches waitress in
+`EC8A_SERVE_DIR` itself instead of refusing, so one command brings both halves up. While cloudflared
+runs, a watchdog polls that same `/health` every `EC8A_ORIGIN_CHECK` seconds (default 5); after
+`EC8A_ORIGIN_FAILS` consecutive misses (default 2) it starts a new waitress on the same port. The
+tunnel is not touched: its pid and URL do not change, so the only visible effect of an origin death
+is a few seconds of 502 on that URL. The origin's pid and log are written beside the tunnel's, and a
+`flock` on `tunnel_origin.lock` keeps the watchdog and the tunnel-restart path from racing two
+waitress starts for the same port.
+
+That ownership is wrong on a host where systemd runs the origin (section 5): a supervisor that finds
+the unit down would start a second copy outside systemd. There, set `EC8A_ORIGIN_SUPERVISE=0`. The
+supervisor then only checks the origin, refuses to start a tunnel over a dead one, and leaves
+restarts to `systemctl` — the T552 behaviour, kept as the escape hatch.
+
 Commands, from the repository root:
 
-    scripts/tunnel_supervisor.sh start        # detach the supervisor, wait for the first URL, print supervisor pid, URL, cloudflared pid
-    scripts/tunnel_supervisor.sh status       # supervisor pid, cloudflared pid, URL, origin /health code, last finished incarnation
+    scripts/tunnel_supervisor.sh start        # start the origin if /health is not 200, detach the supervisor, wait for the first URL
+    scripts/tunnel_supervisor.sh status       # supervisor pid, cloudflared pid, URL, origin pid + /health code, last finished incarnation
     scripts/tunnel_supervisor.sh probe        # GET <url>/health, 24 tries 5 s apart, require 200 and, if EC8A_EXPECT_COMMIT is set, that sha
     scripts/tunnel_supervisor.sh incarnations # one row per finished incarnation: pid, url, started, exited, exit code, reason
     scripts/tunnel_supervisor.sh stop         # TERM the supervisor (which TERMs its child), then sweep an orphan
+    scripts/tunnel_supervisor.sh restart      # stop, then start: one command that brings the pair back
     scripts/tunnel_supervisor.sh run          # the loop in the foreground: what `start` detaches
 
 Files it writes, all under `$STATE_DIR` — the default `<repo>/reports`, `EC8A_STATE_DIR` on a host,
@@ -641,47 +664,46 @@ all in `.gitignore`:
 |---|---|
 | `tunnel_supervisor.pid` | supervisor pid |
 | `tunnel_supervisor.exit` | the supervisor's own exit status, written when it exits |
-| `tunnel_supervisor.log` | one UTC-stamped line per event |
+| `tunnel_supervisor.log` | one UTC-stamped line per event, including every origin watchdog check that misses |
 | `tunnel_supervisor.stdout.log` | the same lines, as the detached process's stdio |
 | `tunnel_supervisor_incarnations.txt` | tab-separated rows: incarnation, pid, url, started, exited, exit code, reason |
 | `tunnel_supervisor.d/inc-N.log` | cloudflared's own log for incarnation N |
 | `tunnel_supervisor.lock` | the `flock` that keeps a second supervisor out |
-| `tunnel.pid`, `tunnel_url.txt`, `tunnel_url.prev.txt` | the same three files 10.1 describes; a restart rotates the URL into `.prev` |
+| `tunnel_origin.pid` | current waitress pid, when the supervisor started or replaced it |
+| `tunnel_origin.log` | waitress stdout and stderr, appended across origin restarts |
+| `tunnel_origin.lock` | the `flock` that serialises origin starts |
+| `tunnel.pid`, `tunnel_url.txt`, `tunnel_url.prev.txt` | the same three files 10.1 describes; a tunnel restart rotates the URL into `.prev` |
 
-The order of a cold start matters, because the supervisor does not start the origin. Its first act
-is `GET http://127.0.0.1:$EC8A_ORIGIN_PORT/health`, and anything but 200 exits 1 before a URL
-exists: a tunnel over a dead origin would serve 502 and look up. `EC8A_SERVE_DIR` and `PYTHON` are
-accepted and unused for the same reason.
+With the default `EC8A_ORIGIN_SUPERVISE=1`, a cold start is one command, and its order is the
+supervisor's: origin first (started if down, waited for 200), then the watchdog, then cloudflared.
+On a host that keeps `EC8A_ORIGIN_SUPERVISE=0`, start the unit first (`systemctl start ec8achecker`)
+and expect the supervisor to refuse with exit 1 if the origin is not 200. On this host, the manual
+origin command is still useful when you want the origin to belong to something else, but `start`
+no longer needs it:
 
-1. The origin. On a host that is the unit (section 5): `systemctl start ec8achecker`. On this host,
-   the command line `tunnel_restart.sh start` runs for the origin, started alone so the tunnel that
-   comes up is the supervisor's and not the script's:
+    cd /home/liskov/work/t538-origin
+    nohup /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress \
+        --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker \
+        --no-expose-tracebacks web.wsgi:application \
+        </dev/null >>/home/liskov/work/repos/naijaocr/reports/tunnel_origin.log 2>&1 &
+    echo $! > /home/liskov/work/repos/naijaocr/reports/tunnel_origin.pid
 
-       cd /home/liskov/work/t538-origin
-       nohup /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress \
-           --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker \
-           --no-expose-tracebacks web.wsgi:application \
-           </dev/null >>/home/liskov/work/repos/naijaocr/reports/tunnel_origin.log 2>&1 &
-       echo $! > /home/liskov/work/repos/naijaocr/reports/tunnel_origin.pid
-       for i in $(seq 1 30); do
-           [ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 \
-               http://127.0.0.1:8140/health)" = 200 ] && break
-           sleep 1
-       done
+The `/health` body names the serving commit; keep that sha for the probe.
 
-   The `/health` body names the serving commit; keep that sha for step 3.
-
-2. The supervisor, then its own report of what it started:
+1. The supervisor, then its own report of what it started:
 
        scripts/tunnel_supervisor.sh start
        scripts/tunnel_supervisor.sh status
 
    `start` exits 0 once a URL is in the log and prints the supervisor pid, the URL and the
    cloudflared pid; exit 1 means it never got that far, and the supervisor's last lines are on
-   stderr. A second `start` while one is running exits 1 — "supervisor pid N is already running" —
-   and a `flock` on `tunnel_supervisor.lock` enforces that even if the pid file was lost.
+   stderr. With `EC8A_ORIGIN_SUPERVISE=1` it also starts waitress if `/health` was not 200, and the
+   log lines above the first incarnation name the waitress pid and the commit it serves. A second
+   `start` while one is running exits 1 — "supervisor pid N is already running" — and a `flock` on
+   `tunnel_supervisor.lock` enforces that even if the pid file was lost.
 
-3. The probe, with the sha from step 1, so the check asserts rather than only records:
+2. The probe, with the sha the origin's `/health` reported, so the check asserts rather than only
+   records:
 
        EC8A_EXPECT_COMMIT=<sha from the origin's /health> scripts/tunnel_supervisor.sh probe
 
@@ -693,7 +715,7 @@ accepted and unused for the same reason.
    a 200 with the wrong sha — the tunnel up, the origin answering, and a release serving that is not
    the one you started.
 
-4. `scripts/tunnel_supervisor.sh incarnations` prints the pid/URL/exit-code table for this run; the
+3. `scripts/tunnel_supervisor.sh incarnations` prints the pid/URL/exit-code table for this run; the
    live incarnation has no row yet and comes from the pid file, so the table never looks one short.
 
 What it does with an exit, in its own terms:
@@ -705,8 +727,11 @@ What it does with an exit, in its own terms:
 | child alive but no URL within `EC8A_URL_WAIT` | killed and counted as a failed start |
 | `EC8A_MAX_RESTARTS` (5) restarts used | supervisor exits 1, "restart budget exhausted", no tunnel up |
 | `EC8A_MAX_FAST_FAILS` (3) failed starts in a row | supervisor exits 2, crash loop, no tunnel up |
-| origin not 200 before a restart | no new tunnel; the log names the origin and its code |
-| `stop` | TERM to the child, supervisor exit 0 |
+| origin not 200 at startup, `EC8A_ORIGIN_SUPERVISE=1` | waitress started and waited for 200, then cloudflared starts |
+| origin not 200 at startup, `EC8A_ORIGIN_SUPERVISE=0` | exit 1, no URL; the log names the origin and its code |
+| origin misses `EC8A_ORIGIN_FAILS` checks while the tunnel is up | waitress replaced on the same port; tunnel pid and URL unchanged, URL 502 until it is back |
+| origin not 200 before a tunnel restart | started before the new tunnel, or logged if it cannot be |
+| `stop` | TERM to the child, supervisor exit 0; the origin is left running |
 
 A graceful TERM exits cloudflared with status 0, which alone would read as "nothing happened"; that
 is why the reason string carries the child's own signal line beside the code.
@@ -717,7 +742,11 @@ Knobs, all environment, none needed for the default run:
 |---|---|---|
 | `EC8A_ORIGIN_PORT` | `8140` | the origin's port; on a host, the unit's `8000` |
 | `EC8A_STATE_DIR` | `<repo>/reports` | a writable state directory on a host |
-| `PYTHON` | `<repo>/.venv/bin/python` | the interpreter with waitress; unused unless the origin is started by hand |
+| `PYTHON` | `<repo>/.venv/bin/python` | the interpreter with waitress; used when the supervisor starts the origin, and when it is started by hand |
+| `EC8A_ORIGIN_SUPERVISE` | `1` | `0` on a host where systemd owns the origin: check it, do not start or restart it |
+| `EC8A_ORIGIN_CHECK` | `5` | seconds between origin `/health` checks while the tunnel is up |
+| `EC8A_ORIGIN_FAILS` | `2` | consecutive misses before the origin is restarted |
+| `EC8A_ORIGIN_WAIT` | `30` | seconds a started waitress gets to answer 200 |
 | `CLOUDFLARED` | `cloudflared` on `PATH`, else `/tmp/cloudflared` | an installed binary |
 | `EC8A_EXPECT_COMMIT` | unset | the sha `probe` requires; unset records the serving sha instead of asserting it, unlike 10.1's script, which has a default |
 | `EC8A_MAX_RESTARTS` | `5` | how many restarts before it gives up |
@@ -730,6 +759,7 @@ Knobs, all environment, none needed for the default run:
 The host form, with the paths sections 3 and 4 build and the unit's own port:
 
     export EC8A_ORIGIN_PORT=8000
+    export EC8A_ORIGIN_SUPERVISE=0     # systemd owns the origin on a host
     export EC8A_STATE_DIR=/var/lib/ec8achecker/tunnel
     export PYTHON=/srv/ec8achecker/venv/bin/python
     export CLOUDFLARED=/usr/local/bin/cloudflared
@@ -737,13 +767,20 @@ The host form, with the paths sections 3 and 4 build and the unit's own port:
     EC8A_EXPECT_COMMIT=$(git -C /srv/ec8achecker/current rev-parse HEAD) \
         scripts/tunnel_supervisor.sh probe
 
+On a host, `EC8A_ORIGIN_SUPERVISE=0` is not optional: with the default `1` the supervisor would
+start a waitress on the unit's port whenever the unit was down, and two things would then own
+`:8000`. With `0`, start the unit first and let the supervisor refuse if it is not healthy.
+
 Exports and per-call variables are separate: each invocation reads the knobs afresh, so a `start`
 with exports in place and a `probe` in another shell needs them again, or a wrapper.
 
-What this still does not do: it is not a unit, nothing starts it at boot, nothing restarts the
-supervisor itself, and the origin is checked but not supervised. Its own death is as quiet as the
-tunnel's used to be. That is the same limit section 12 states, and it is why both this and 10.1
-are run by hand.
+What this still does not do: it is not a unit, nothing starts it at boot, and nothing restarts the
+supervisor itself, so its own death is as quiet as the tunnel's used to be. The origin is supervised
+only when `EC8A_ORIGIN_SUPERVISE=1`, and even then only `waitress` on that one port: a bad release
+that answers 200 is healthy to the watchdog, and a crash loop that dies during every
+`EC8A_ORIGIN_WAIT` window is retried on every check rather than bounded like the tunnel's restart
+budget. On a host, systemd still owns the origin and `EC8A_ORIGIN_SUPERVISE=0` keeps it that way.
+That is the same limit section 12 states, and it is why both this and 10.1 are run by hand.
 
 Measured, 2026-12-09: this text followed from a cold shell, one command at a time, no command added
 and no knob beyond the table above. Transcript `reports/runbook_coldstart_from_text.txt`, raw log
@@ -766,8 +803,36 @@ exported knob could carry one step into the next.
 
 Those pids and that hostname are one run's and will not recur; the shape — origin 200, supervisor pid
 file, URL file, probe 200 with the release's sha, one live incarnation, `stop` at 0 — is what a repeat
-should look like. This is the one proof this file carries for 10.2, and it is a cold start only: the
-restart path is T549's, in `reports/tunnel_supervisor.txt`.
+should look like. The tunnel-restart path is T549's, in `reports/tunnel_supervisor.txt`.
+
+Origin death, measured 2026-12-09 in one transcript,
+`reports/tunnel_supervisor_origin_death.txt` (raw logs `reports/t557_baseline_raw.log`,
+`reports/t557_patched_raw.log`). The baseline is the committed T552 script with a live origin and
+tunnel: `kill -KILL` of waitress pid 2513472 left cloudflared pid 2530716 and
+`https://shipped-operations-literacy-deposit.trycloudflare.com` untouched, `/health` answered **502**
+at the kill and on all six 5 s polls after it, `status` printed origin `http 000`, and the supervisor
+log gained no restart line for 33 s. It was never going to: that script checked the origin only at
+startup and before a tunnel restart.
+
+The patched run is the same host, `start` from nothing on :8140, one command:
+
+    cold start   supervisor 2537595, origin 2537618 started by it, cloudflared 2537655
+                 https://board-florists-newton-immediately.trycloudflare.com
+                 probe attempt 13: 200, commit edda3d3ee3c845ee00a4414fb71a355417229707
+    trial 1      kill -KILL origin 2537618 at 11:07:37
+                 URL /health 502 immediately; watchdog misses at 11:07:40 and 11:07:45
+                 new waitress 2538701, first 200 at 11:07:46 (9 s after the kill)
+                 tunnel pid 2537655 and URL unchanged; probe 200, same commit
+    trial 2      kill -KILL origin 2538701 at 11:07:49
+                 URL /health 502 immediately; watchdog misses at 11:07:51 and 11:07:56
+                 new waitress 2538957, first 200 at 11:07:57 (8 s after the kill)
+                 tunnel pid 2537655 and URL unchanged; probe 200, same commit
+    stop         supervisor 2537595 exit 0; cloudflared 2537655 exit 143; waitress 2538957 left up
+
+The two recoveries are the same tunnel incarnation — one cloudflared pid, one hostname — with a
+different waitress pid each time, which is what distinguishes an origin restart from a tunnel
+restart. The 502 window is `EC8A_ORIGIN_CHECK * EC8A_ORIGIN_FAILS` plus the waitress start (about
+8–9 s at the defaults), not a timeout in cloudflared.
 
 ## 11. Rollback
 
@@ -813,9 +878,9 @@ Keep the last two releases and delete older ones by hand; nothing prunes them.
   parsed and its command line has been run by hand, nothing more.
 - A supervised public front. Section 10.1's quick tunnel terminates TLS at Cloudflare's edge and is
   the only public path measured here, but it is a script, not a unit: `scripts/tunnel_supervisor.sh`
-  now restarts cloudflared when it exits (T549), nothing restarts the supervisor inside it, there is
-  no start at boot, and a new hostname at every `start`, so nothing can hold it in a DNS record or a
-  monitor.
+  restarts cloudflared when it exits (T549) and, with `EC8A_ORIGIN_SUPERVISE=1`, waitress when its
+  `/health` stops answering (T557). Nothing restarts the supervisor itself, there is no start at
+  boot, and a new hostname at every `start`, so nothing can hold it in a DNS record or a monitor.
 
 ## 13. Re-running the verification
 

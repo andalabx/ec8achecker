@@ -1,0 +1,241 @@
+
+
+===== Preconditions: 8140 free, no supervisor, no tunnel for it @ 2026-12-09T11:06:28Z =====
+
+$ scripts/tunnel_supervisor.sh stop
+2026-12-09T11:06:28Z no supervisor pid in reports/tunnel_supervisor.pid; nothing to stop
+[exit 0]
+
+$ kill -KILL 2536241
+[exit 0]
+
+$ ss -ltn
+State  Recv-Q Send-Q                          Local Address:Port  Peer Address:PortProcess
+LISTEN 0      4096                                  0.0.0.0:22         0.0.0.0:*          
+LISTEN 0      511                                   0.0.0.0:80         0.0.0.0:*          
+LISTEN 0      1024                                127.0.0.1:8000       0.0.0.0:*          
+LISTEN 0      2048                                127.0.0.1:8011       0.0.0.0:*          
+LISTEN 0      2048                                127.0.0.1:8010       0.0.0.0:*          
+LISTEN 0      4096                                127.0.0.1:36621      0.0.0.0:*          
+LISTEN 0      4096                                  0.0.0.0:631        0.0.0.0:*          
+LISTEN 0      4096                                127.0.0.1:20241      0.0.0.0:*          
+LISTEN 0      4096                                127.0.0.1:20243      0.0.0.0:*          
+LISTEN 0      4096                                127.0.0.1:20242      0.0.0.0:*          
+LISTEN 0      511                                 127.0.0.1:8081       0.0.0.0:*          
+LISTEN 0      511                                 127.0.0.1:8083       0.0.0.0:*          
+LISTEN 0      511                                 127.0.0.1:8082       0.0.0.0:*          
+LISTEN 0      2048                                127.0.0.1:51811      0.0.0.0:*          
+LISTEN 0      4096                            127.0.0.53%lo:53         0.0.0.0:*          
+LISTEN 0      4096                                127.0.0.1:3000       0.0.0.0:*          
+LISTEN 0      10                                  127.0.0.1:9333       0.0.0.0:*          
+LISTEN 0      128                                 127.0.0.1:9400       0.0.0.0:*          
+LISTEN 0      2048                                127.0.0.1:54947      0.0.0.0:*          
+LISTEN 0      5                                   127.0.0.1:8300       0.0.0.0:*          
+LISTEN 0      511                                 127.0.0.1:4100       0.0.0.0:*          
+LISTEN 0      4096                                127.0.0.1:8201       0.0.0.0:*          
+LISTEN 0      4096                                127.0.0.1:8200       0.0.0.0:*          
+LISTEN 0      2048                                127.0.0.1:32803      0.0.0.0:*          
+LISTEN 0      4096                                127.0.0.1:4280       0.0.0.0:*          
+LISTEN 0      4096                           100.109.220.75:8200       0.0.0.0:*          
+LISTEN 0      4096                           100.109.220.75:8201       0.0.0.0:*          
+LISTEN 0      4096                                127.0.0.1:8787       0.0.0.0:*          
+LISTEN 0      2048                                127.0.0.1:45593      0.0.0.0:*          
+LISTEN 0      511                                   0.0.0.0:8091       0.0.0.0:*          
+LISTEN 0      511                                   0.0.0.0:8092       0.0.0.0:*          
+LISTEN 0      512                                   0.0.0.0:8080       0.0.0.0:*          
+LISTEN 0      4096                100.109.220.75%tailscale0:37738      0.0.0.0:*          
+LISTEN 0      4096                               127.0.0.54:53         0.0.0.0:*          
+LISTEN 0      4096   [fd7a:115c:a1e0::1d01:dce0]%tailscale0:56142         [::]:*          
+LISTEN 0      4096                                     [::]:22            [::]:*          
+LISTEN 0      4096                                     [::]:631           [::]:*          
+LISTEN 0      511                                         *:3210             *:*          
+LISTEN 0      128                                     [::1]:9400          [::]:*          
+[exit 0]
+
+$ pgrep -af cloudflared tunnel --url http://127.0.0.1:8140
+[exit 1]
+reports/tunnel_origin.pid: 2536241
+
+$ curl -sS --max-time 3 http://127.0.0.1:8140/health
+curl: (7) Failed to connect to 127.0.0.1 port 8140 after 0 ms: Couldn't connect to server
+[exit 7]
+
+
+===== Cold start: ONE command, nothing on :8140 and no tunnel @ 2026-12-09T11:06:29Z =====
+
+$ scripts/tunnel_supervisor.sh start
+2026-12-09T11:06:30Z supervisor pid 2537595 recorded in reports/tunnel_supervisor.pid
+2026-12-09T11:06:36Z tunnel url https://board-florists-newton-immediately.trycloudflare.com recorded in reports/tunnel_url.txt
+2026-12-09T11:06:36Z cloudflared pid 2537655 recorded in reports/tunnel.pid
+[exit 0]
+supervisor_pid=2537595 tunnel_pid=2537655 origin_pid=2537618 url=https://board-florists-newton-immediately.trycloudflare.com
+
+supervisor log for this run:
+2026-12-09T11:06:30Z supervisor pid 2537595 started: 5 restarts allowed, 3s delay, child log dir reports/tunnel_supervisor.d
+2026-12-09T11:06:30Z origin 127.0.0.1:8140 answered http 000, not 200; starting it (EC8A_ORIGIN_SUPERVISE=1)
+2026-12-09T11:06:30Z origin: starting: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application (cwd /home/liskov/work/t538-origin)
+2026-12-09T11:06:30Z origin: waitress pid 2537618, log reports/tunnel_origin.log
+2026-12-09T11:06:30Z origin: pid 2537618 answering 200, serving commit edda3d3ee3c845ee00a4414fb71a355417229707
+2026-12-09T11:06:30Z origin watchdog pid 2537649 started
+2026-12-09T11:06:30Z origin watchdog: checking 127.0.0.1:8140 every 5s, restart after 2 consecutive misses
+2026-12-09T11:06:30Z incarnation 1: starting cloudflared: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2
+2026-12-09T11:06:30Z incarnation 1: cloudflared pid 2537655, log reports/tunnel_supervisor.d/inc-1.log, pid file reports/tunnel.pid
+2026-12-09T11:06:35Z incarnation 1: url https://board-florists-newton-immediately.trycloudflare.com recorded in reports/tunnel_url.txt
+
+$ scripts/tunnel_supervisor.sh status
+2026-12-09T11:06:36Z supervisor pid 2537595 running
+2026-12-09T11:06:36Z cloudflared pid 2537655 running
+2026-12-09T11:06:36Z url    https://board-florists-newton-immediately.trycloudflare.com
+2026-12-09T11:06:36Z origin 127.0.0.1:8140 http 200, waitress pid 2537618 running, supervise 1
+2026-12-09T11:06:36Z last   1	2534681	https://contrary-social-scratch-programmers.trycloudflare.com	2026-12-09T11:03:26Z	2026-12-09T11:04:55Z	143	terminated by signal 15; cloudflared log: 2026-12-09T11:04:55Z INF Initiating graceful shutdown due to signal terminated ...
+[exit 0]
+origin_commit=edda3d3ee3c845ee00a4414fb71a355417229707
+2026-12-09T11:06:36Z attempt 1: HTTP 000 from https://board-florists-newton-immediately.trycloudflare.com/health, retrying in 5s
+2026-12-09T11:06:41Z attempt 2: HTTP 000 from https://board-florists-newton-immediately.trycloudflare.com/health, retrying in 5s
+2026-12-09T11:06:46Z attempt 3: HTTP 000 from https://board-florists-newton-immediately.trycloudflare.com/health, retrying in 5s
+2026-12-09T11:06:51Z attempt 4: HTTP 000 from https://board-florists-newton-immediately.trycloudflare.com/health, retrying in 5s
+2026-12-09T11:06:56Z attempt 5: HTTP 000 from https://board-florists-newton-immediately.trycloudflare.com/health, retrying in 5s
+2026-12-09T11:07:01Z attempt 6: HTTP 000 from https://board-florists-newton-immediately.trycloudflare.com/health, retrying in 5s
+2026-12-09T11:07:06Z attempt 7: HTTP 000 from https://board-florists-newton-immediately.trycloudflare.com/health, retrying in 5s
+2026-12-09T11:07:11Z attempt 8: HTTP 000 from https://board-florists-newton-immediately.trycloudflare.com/health, retrying in 5s
+2026-12-09T11:07:16Z attempt 9: HTTP 000 from https://board-florists-newton-immediately.trycloudflare.com/health, retrying in 5s
+2026-12-09T11:07:21Z attempt 10: HTTP 000 from https://board-florists-newton-immediately.trycloudflare.com/health, retrying in 5s
+2026-12-09T11:07:26Z attempt 11: HTTP 000 from https://board-florists-newton-immediately.trycloudflare.com/health, retrying in 5s
+2026-12-09T11:07:31Z attempt 12: HTTP 000 from https://board-florists-newton-immediately.trycloudflare.com/health, retrying in 5s
+2026-12-09T11:07:37Z attempt 13: HTTP 200 from https://board-florists-newton-immediately.trycloudflare.com/health
+2026-12-09T11:07:37Z body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T11:07:37Z commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+[probe exit 0]
+
+
+===== Trial 1: kill the waitress pid while the tunnel stays up @ 2026-12-09T11:07:37Z =====
+before: origin_pid=2537618 tunnel_pid=2537655 url=https://board-florists-newton-immediately.trycloudflare.com
+
+$ kill -KILL 2537618
+[exit 0]
+
+$ ps -p 2537618 -o pid=,stat=,cmd=
+[exit 1]
+
+$ curl -sS -o body -w %{http_code} --max-time 30 https://board-florists-newton-immediately.trycloudflare.com/health
+http_code=502 curl_exit=0 body_bytes=6600 body_sha256=6e62c96ec62aa228dcf84401b25c6eef248c0b7de875c8b4edead93cd8b008f3
+body: <!DOCTYPE html> <!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]--> <!--[if IE 7]> <html class="no-js ie7 oldie" lang="en-US"> <![endif]--> <!--[if IE 8]> <html class="no-js ie8 oldie" lang="en-US"> <![endif]--> <!--[if gt IE 8]><!--> <html class="no-js" lang="en-US"> <!--<![endif]--> <head> <title>trycloudflare.com | 502: Bad gateway</title> <meta charset="UTF-8" /> <meta h
+
+recovery poll, 1 s apart (elapsed, http_code, waitress pid):
+  t+01s http=502 waitress_pid=2537618
+  t+02s http=502 waitress_pid=2537618
+  t+03s http=502 waitress_pid=2537618
+  t+04s http=502 waitress_pid=2537618
+  t+05s http=502 waitress_pid=2537618
+  t+06s http=502 waitress_pid=2537618
+  t+07s http=502 waitress_pid=2537618
+  t+08s http=200 waitress_pid=2538701
+recovery_seconds=9 first_200_http=200
+
+$ scripts/tunnel_supervisor.sh status
+2026-12-09T11:07:46Z supervisor pid 2537595 running
+2026-12-09T11:07:46Z cloudflared pid 2537655 running
+2026-12-09T11:07:46Z url    https://board-florists-newton-immediately.trycloudflare.com
+2026-12-09T11:07:46Z origin 127.0.0.1:8140 http 200, waitress pid 2538701 running, supervise 1
+2026-12-09T11:07:46Z last   1	2534681	https://contrary-social-scratch-programmers.trycloudflare.com	2026-12-09T11:03:26Z	2026-12-09T11:04:55Z	143	terminated by signal 15; cloudflared log: 2026-12-09T11:04:55Z INF Initiating graceful shutdown due to signal terminated ...
+[exit 0]
+
+$ curl -sS -o body -w %{http_code} --max-time 30 https://board-florists-newton-immediately.trycloudflare.com/health
+http_code=200 curl_exit=0 body_bytes=132 body_sha256=40bc03bfe2ee4f2c7313c3f6bcd6af5da00aae44daba63562715f54c570bb248
+body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T11:07:46Z attempt 1: HTTP 200 from https://board-florists-newton-immediately.trycloudflare.com/health
+2026-12-09T11:07:46Z body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T11:07:46Z commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+[probe exit 0]
+after: origin_pid=2538701 (changed=yes) tunnel_pid=2537655 (unchanged=yes) url=https://board-florists-newton-immediately.trycloudflare.com (unchanged=yes)
+
+supervisor log for this trial:
+2026-12-09T11:06:30Z origin 127.0.0.1:8140 answered http 000, not 200; starting it (EC8A_ORIGIN_SUPERVISE=1)
+2026-12-09T11:06:30Z origin: starting: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application (cwd /home/liskov/work/t538-origin)
+2026-12-09T11:06:30Z origin: waitress pid 2537618, log reports/tunnel_origin.log
+2026-12-09T11:06:30Z origin: pid 2537618 answering 200, serving commit edda3d3ee3c845ee00a4414fb71a355417229707
+2026-12-09T11:06:30Z origin watchdog pid 2537649 started
+2026-12-09T11:06:30Z origin watchdog: checking 127.0.0.1:8140 every 5s, restart after 2 consecutive misses
+2026-12-09T11:07:40Z origin watchdog: 127.0.0.1:8140 http 000, miss 1 of 2
+2026-12-09T11:07:45Z origin watchdog: 127.0.0.1:8140 http 000, miss 2 of 2
+2026-12-09T11:07:45Z origin watchdog: origin is down while cloudflared pid 2537655 is up (the URL serves 502); restarting the origin
+2026-12-09T11:07:45Z origin: starting: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application (cwd /home/liskov/work/t538-origin)
+2026-12-09T11:07:46Z origin: waitress pid 2538701, log reports/tunnel_origin.log
+2026-12-09T11:07:46Z origin: pid 2538701 answering 200, serving commit edda3d3ee3c845ee00a4414fb71a355417229707
+
+
+===== Trial 2: kill the waitress pid while the tunnel stays up @ 2026-12-09T11:07:49Z =====
+before: origin_pid=2538701 tunnel_pid=2537655 url=https://board-florists-newton-immediately.trycloudflare.com
+
+$ kill -KILL 2538701
+[exit 0]
+
+$ ps -p 2538701 -o pid=,stat=,cmd=
+[exit 1]
+
+$ curl -sS -o body -w %{http_code} --max-time 30 https://board-florists-newton-immediately.trycloudflare.com/health
+http_code=502 curl_exit=0 body_bytes=6600 body_sha256=dab57dc8b489af039bc732bcb5892bc65b8f6cf091abee663b5a22bf0781eb8a
+body: <!DOCTYPE html> <!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]--> <!--[if IE 7]> <html class="no-js ie7 oldie" lang="en-US"> <![endif]--> <!--[if IE 8]> <html class="no-js ie8 oldie" lang="en-US"> <![endif]--> <!--[if gt IE 8]><!--> <html class="no-js" lang="en-US"> <!--<![endif]--> <head> <title>trycloudflare.com | 502: Bad gateway</title> <meta charset="UTF-8" /> <meta h
+
+recovery poll, 1 s apart (elapsed, http_code, waitress pid):
+  t+01s http=502 waitress_pid=2538701
+  t+02s http=502 waitress_pid=2538701
+  t+03s http=502 waitress_pid=2538701
+  t+04s http=502 waitress_pid=2538701
+  t+05s http=502 waitress_pid=2538701
+  t+06s http=502 waitress_pid=2538957
+  t+07s http=200 waitress_pid=2538957
+recovery_seconds=8 first_200_http=200
+
+$ scripts/tunnel_supervisor.sh status
+2026-12-09T11:07:57Z supervisor pid 2537595 running
+2026-12-09T11:07:57Z cloudflared pid 2537655 running
+2026-12-09T11:07:57Z url    https://board-florists-newton-immediately.trycloudflare.com
+2026-12-09T11:07:57Z origin 127.0.0.1:8140 http 200, waitress pid 2538957 running, supervise 1
+2026-12-09T11:07:57Z last   1	2534681	https://contrary-social-scratch-programmers.trycloudflare.com	2026-12-09T11:03:26Z	2026-12-09T11:04:55Z	143	terminated by signal 15; cloudflared log: 2026-12-09T11:04:55Z INF Initiating graceful shutdown due to signal terminated ...
+[exit 0]
+
+$ curl -sS -o body -w %{http_code} --max-time 30 https://board-florists-newton-immediately.trycloudflare.com/health
+http_code=200 curl_exit=0 body_bytes=132 body_sha256=40bc03bfe2ee4f2c7313c3f6bcd6af5da00aae44daba63562715f54c570bb248
+body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T11:07:57Z attempt 1: HTTP 200 from https://board-florists-newton-immediately.trycloudflare.com/health
+2026-12-09T11:07:57Z body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T11:07:57Z commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+[probe exit 0]
+after: origin_pid=2538957 (changed=yes) tunnel_pid=2537655 (unchanged=yes) url=https://board-florists-newton-immediately.trycloudflare.com (unchanged=yes)
+
+supervisor log for this trial:
+2026-12-09T11:07:40Z origin watchdog: 127.0.0.1:8140 http 000, miss 1 of 2
+2026-12-09T11:07:45Z origin watchdog: 127.0.0.1:8140 http 000, miss 2 of 2
+2026-12-09T11:07:45Z origin watchdog: origin is down while cloudflared pid 2537655 is up (the URL serves 502); restarting the origin
+2026-12-09T11:07:45Z origin: starting: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application (cwd /home/liskov/work/t538-origin)
+2026-12-09T11:07:46Z origin: waitress pid 2538701, log reports/tunnel_origin.log
+2026-12-09T11:07:46Z origin: pid 2538701 answering 200, serving commit edda3d3ee3c845ee00a4414fb71a355417229707
+2026-12-09T11:07:51Z origin watchdog: 127.0.0.1:8140 http 000, miss 1 of 2
+2026-12-09T11:07:56Z origin watchdog: 127.0.0.1:8140 http 000, miss 2 of 2
+2026-12-09T11:07:56Z origin watchdog: origin is down while cloudflared pid 2537655 is up (the URL serves 502); restarting the origin
+2026-12-09T11:07:56Z origin: starting: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application (cwd /home/liskov/work/t538-origin)
+2026-12-09T11:07:56Z origin: waitress pid 2538957, log reports/tunnel_origin.log
+2026-12-09T11:07:56Z origin: pid 2538957 answering 200, serving commit edda3d3ee3c845ee00a4414fb71a355417229707
+
+
+===== Stop: the supervisor exits, the origin it started stays up @ 2026-12-09T11:08:00Z =====
+
+$ scripts/tunnel_supervisor.sh stop
+2026-12-09T11:08:01Z TERM to supervisor pid 2537595
+2026-12-09T11:08:02Z supervisor pid 2537595 gone after 1s, exit status 0
+[exit 0]
+
+$ scripts/tunnel_supervisor.sh status
+2026-12-09T11:08:02Z supervisor pid none not running (last exit 0)
+2026-12-09T11:08:02Z cloudflared pid none not running
+2026-12-09T11:08:02Z url    https://board-florists-newton-immediately.trycloudflare.com
+2026-12-09T11:08:02Z origin 127.0.0.1:8140 http 200, waitress pid 2538957 running, supervise 1
+2026-12-09T11:08:02Z last   1	2537655	https://board-florists-newton-immediately.trycloudflare.com	2026-12-09T11:06:30Z	2026-12-09T11:08:01Z	143	terminated by signal 15; cloudflared log: 2026-12-09T11:08:01Z INF Initiating graceful shutdown due to signal terminated ...
+[exit 0]
+
+after stop: no cloudflared for :8140 -> none
+origin still answering -> {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+
+===== Patched proof done @ 2026-12-09T11:08:02Z =====

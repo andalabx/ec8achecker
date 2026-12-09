@@ -1,0 +1,13 @@
+== EC8A_ORIGIN_SUPERVISE=0, nothing on :8199 ==
+2026-12-09T11:09:47Z supervisor pid 2540370 started: 5 restarts allowed, 3s delay, child log dir /home/liskov/.hermes/cache/scratch/t557_red/state0/tunnel_supervisor.d
+2026-12-09T11:09:47Z error: origin 127.0.0.1:8199 answered http 000, not 200; a tunnel over it would serve 502. Start it with: scripts/tunnel_restart.sh start (or unset EC8A_ORIGIN_SUPERVISE=0)
+2026-12-09T11:09:47Z supervisor pid 2540370 exiting with status 1 (status also in /home/liskov/.hermes/cache/scratch/t557_red/state0/tunnel_supervisor.exit)
+exit=1
+
+== EC8A_ORIGIN_SUPERVISE=1, SERVE_DIR with no web/ ==
+2026-12-09T11:09:47Z supervisor pid 2540405 started: 5 restarts allowed, 3s delay, child log dir /home/liskov/.hermes/cache/scratch/t557_red/state1/tunnel_supervisor.d
+2026-12-09T11:09:47Z origin 127.0.0.1:8198 answered http 000, not 200; starting it (EC8A_ORIGIN_SUPERVISE=1)
+2026-12-09T11:09:47Z origin: cannot start: /home/liskov/.hermes/cache/scratch/t557_red/web is missing
+2026-12-09T11:09:47Z error: origin 127.0.0.1:8198 could not be started (see /home/liskov/.hermes/cache/scratch/t557_red/state1/tunnel_origin.log); a tunnel over it would serve 502
+2026-12-09T11:09:47Z supervisor pid 2540405 exiting with status 1 (status also in /home/liskov/.hermes/cache/scratch/t557_red/state1/tunnel_supervisor.exit)
+exit=1
