@@ -1,0 +1,185 @@
+T517 — cp314 rpds-py hash, and section 9 re-proved on 3.14 and 3.12
+=====================================================================
+
+Branch `t517-cp314-hash`, repository `/home/liskov/work/repos/naijaocr`, no remote, nothing
+pushed, nothing deployed. Dependency change: `88a1932` "deps: pin the cp314 rpds-py wheel hash
+so 3.14 installs (T517)".
+
+What was wrong
+--------------
+`requirements-prod.txt` is installed with `--require-hashes --only-binary=:all:`. It pinned
+`rpds-py==2026.9.1` to one hash, the cp312 manylinux x86_64 wheel. rpds-py ships a compiled
+extension, so on CPython 3.14 pip selects a different file, and with only the cp312 hash listed
+it refuses the install. Measured on a fresh 3.14 venv before the change: exit 1,
+
+    ERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE.
+        rpds-py==2026.9.1 from .../rpds_py-2026.9.1-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl:
+            Expected sha256 addeda51556dac7c1a2f14cda62db8b621cd12afba3091d03a96c72932387eab
+                 Got        eac2f5dbafd585dfe31f86a23ebf0d3ba480a9d49ebc87947267b5608d4ea0cd
+
+How the hash was obtained
+-------------------------
+Two independent readings of the same file:
+
+1. `.venv/bin/python -m pip download --no-deps --only-binary=:all: --python-version 3.14
+   --implementation cp --abi cp314 --platform manylinux_2_17_x86_64 -d <tmp> rpds-py==2026.9.1`
+   saved `rpds_py-2026.9.1-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl`
+   (371 kB, contains `rpds/rpds.cpython-314-x86_64-linux-gnu.so`);
+   `sha256sum` on that file = `eac2f5dbafd585dfe31f86a23ebf0d3ba480a9d49ebc87947267b5608d4ea0cd`.
+2. pip's own "Got" line in the failed install above, same file from
+   files.pythonhosted.org, same hash.
+
+What changed
+------------
+`requirements-prod.txt`, `rpds-py==2026.9.1` now carries both hashes, cp312 first and cp314
+second; pip accepts the one that matches the running interpreter. The platform comment and the
+typing-extensions comment were corrected to describe one file serving 3.12 and 3.14 instead of
+3.12 only. No version moves, no other hash added, no other line changed.
+
+    rpds-py==2026.9.1 \
+        --hash=sha256:addeda51556dac7c1a2f14cda62db8b621cd12afba3091d03a96c72932387eab \
+        --hash=sha256:eac2f5dbafd585dfe31f86a23ebf0d3ba480a9d49ebc87947267b5608d4ea0cd
+
+Install, both interpreters, after the change
+--------------------------------------------
+Fresh venvs, `pip install --require-hashes -r requirements-prod.txt`:
+
+    3.14.9  (/home/liskov/work/venvs/t517py314)  exit 0, rpds/rpds.cpython-314-x86_64-linux-gnu.so
+    3.12.3  (/home/liskov/work/venvs/t517py312)  exit 0, rpds/rpds.cpython-312-x86_64-linux-gnu.so
+
+`pip check` in each venv: "No broken requirements found." The two different installed `.so`
+tags show each interpreter consumed its own wheel, so both hashes are live, not dead weight.
+
+Section 9 smoke, both interpreters, at commit 88a1932
+----------------------------------------------------
+`make check-smoke SMOKE_ARGS="--python <venv>/bin/python"`, which is `scripts/smoke.sh` under
+waitress 3.0.2 with the unit's flags, one POST /extract:
+
+    3.14.9  exit 0  status 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5...5363f1
+    3.12.3  exit 0  status 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5...5363f1
+
+Both report `RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256
+f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1`.
+
+Suite
+-----
+`make check` at 88a1932: Ran 42 tests, OK, exit 0. `git diff --check` on the commit: clean.
+
+Left undone
+-----------
+No push (no remote configured), no deploy, no host install touched: `.venv` and the running
+units were left alone; the installs above used throwaway venvs under
+/home/liskov/work/venvs/t517py314 and .../t517py312. Deploying the new file to the host and
+restarting `ec8achecker.service` is the operator's step in deploy/HOST_RUNBOOK.md, not this
+ticket's.
+
+Raw transcripts
+---------------
+rpds-py wheel for 3.14 (download + sha256):
+$ .venv/bin/python -m pip download --no-deps --only-binary=:all: --python-version 3.14 --implementation cp --abi cp314 --platform manylinux_2_17_x86_64 -d "$TMPDL" rpds-py==2026.9.1
+$ sha256sum *.whl
+eac2f5dbafd585dfe31f86a23ebf0d3ba480a9d49ebc87947267b5608d4ea0cd  rpds_py-2026.9.1-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+
+red path — pip install --require-hashes -r requirements-prod.txt on CPython 3.14.9, before the hash was added:
+Collecting attrs==26.1.0 (from -r requirements-prod.txt (line 38))
+  Using cached attrs-26.1.0-py3-none-any.whl (67 kB)
+Collecting jsonschema==4.26.0 (from -r requirements-prod.txt (line 40))
+  Using cached jsonschema-4.26.0-py3-none-any.whl (90 kB)
+Collecting jsonschema-specifications==2025.9.1 (from -r requirements-prod.txt (line 42))
+  Using cached jsonschema_specifications-2025.9.1-py3-none-any.whl (18 kB)
+Collecting referencing==0.37.0 (from -r requirements-prod.txt (line 44))
+  Using cached referencing-0.37.0-py3-none-any.whl (26 kB)
+Collecting rpds-py==2026.9.1 (from -r requirements-prod.txt (line 48))
+  Using cached rpds_py-2026.9.1-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (371 kB)
+
+[notice] A new release of pip is available: 26.2.2 -> 26.3
+[notice] To update, run: /home/liskov/work/venvs/t517py314/bin/python -m pip install --upgrade pip
+ERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE. If you have updated the package versions, please update the hashes. Otherwise, examine the package contents carefully; someone may have tampered with them.
+    rpds-py==2026.9.1 from https://files.pythonhosted.org/packages/22/9d/d08a1128ab199b2f0cf25bfeb0639bd05119fff4b7c47bec24ef9a8ec23f/rpds_py-2026.9.1-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (from -r requirements-prod.txt (line 48)):
+        Expected sha256 addeda51556dac7c1a2f14cda62db8b621cd12afba3091d03a96c72932387eab
+             Got        eac2f5dbafd585dfe31f86a23ebf0d3ba480a9d49ebc87947267b5608d4ea0cd
+
+
+green path — same command on 3.14.9 after the change:
+
+
+green path — same command on 3.12.3 after the change:
+  Using cached waitress-3.0.2-py3-none-any.whl (56 kB)
+Installing collected packages: waitress, typing-extensions, rpds-py, attrs, referencing, jsonschema-specifications, jsonschema
+Successfully installed attrs-26.1.0 jsonschema-4.26.0 jsonschema-specifications-2025.9.1 referencing-0.37.0 rpds-py-2026.9.1 typing-extensions-4.16.0 waitress-3.0.2
+
+make check-smoke, CPython 3.14.9, commit 88a1932 — full transcript:
+scripts/smoke.sh --python /home/liskov/work/venvs/t517py314/bin/python
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           88a1932ae638 deps: pin the cp314 rpds-py wheel hash so 3.14 installs (T517)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/work/venvs/t517py314/bin/python 3.14.9
+  waitress           3.0.2
+  fixture            /home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            /home/liskov/work/venvs/t517py314/bin/python -m waitress --listen=127.0.0.1:56311 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2335516
+  bind               http://127.0.0.1:56311
+  log: INFO:waitress:Serving on http://127.0.0.1:56311
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png http://127.0.0.1:56311/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 07:08:39 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+make check-smoke, CPython 3.12.3, commit 88a1932 — full transcript:
+scripts/smoke.sh --python /home/liskov/work/venvs/t517py312/bin/python
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           88a1932ae638 deps: pin the cp314 rpds-py wheel hash so 3.14 installs (T517)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/work/venvs/t517py312/bin/python 3.12.3
+  waitress           3.0.2
+  fixture            /home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            /home/liskov/work/venvs/t517py312/bin/python -m waitress --listen=127.0.0.1:38433 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2335579
+  bind               http://127.0.0.1:38433
+  log: INFO:waitress:Serving on http://127.0.0.1:38433
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png http://127.0.0.1:38433/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 07:08:39 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+make check (42 tests), commit 88a1932 — tail:
+.127.0.0.1 - - [09/Dec/2026 08:08:00] "POST /extract HTTP/1.1" 422 150
+..
+----------------------------------------------------------------------
+Ran 42 tests in 7.389s
+
+OK
