@@ -29,11 +29,19 @@ which server actually answered. When `--server waitress` is given and `serve_pro
 picks something else, the run stops before the first request instead of mislabelling the
 numbers.
 
-Deliberately not here: no concurrency, no repeat runs, no gunicorn measurement, no decode
-of the 1x1 bomb fixture's payload (the route's extractor reads no pixels, so a 200 from
-that fixture means the header was inside the budget and the body was admitted, not that
-400 MB was inflated). This is a load record for a deploy decision, not a benchmark of the
-reader.
+`--workers N` sends the same twenty requests with N in flight instead of one at a time:
+every request thread waits on one gate, the gate opens only after all twenty have reached
+it, and a semaphore of N bounds how many are on the wire at once. With N=20 each row's wall
+time includes the queueing the server's thread pool forces, which is the point of that run.
+Each row also records the response body's sha256, so a concurrent run can show the success
+body is still the pinned 1122-byte record byte for byte rather than a truncated, interleaved
+or doubled one. `--budget-kb` names the memory budget the server process is held to, and the
+report states the peak as a fraction of it.
+
+Deliberately not here: no repeat runs, no gunicorn measurement, no decode of the 1x1 bomb
+fixture's payload (the route's extractor reads no pixels, so a 200 from that fixture means
+the header was inside the budget and the body was admitted, not that 400 MB was inflated).
+This is a load record for a deploy decision, not a benchmark of the reader.
 
 `--compare-report` adds a side-by-side table against the wsgiref run recorded by T436.
 `--wheel` hashes the pinned server wheel so the artifact ties the server version to the
@@ -44,6 +52,7 @@ Usage:
     python3.12 scripts/probe_extract_load20.py [--host 127.0.0.1] [--port 0]
                                                [--python python3.12]
                                                [--server auto|gunicorn|waitress|wsgiref]
+                                               [--workers N] [--budget-kb 8388608]
                                                [--report reports/extract_load20.txt]
                                                [--compare-report reports/extract_load20.txt]
                                                [--wheel PATH] [--check-python python3.12]
@@ -81,6 +90,12 @@ HOSTILE_FIXTURES = [
     "png_ihdr_1x1_bomb_idat.png",
 ]
 REQUESTS = 20
+REQUEST_TIMEOUT_S = 60.0
+# The success body the route returns for the valid fixture: 1122 bytes, pinned by T377.
+PINNED_OK_BODY_BYTES = 1122
+PINNED_OK_BODY_SHA256 = "f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1"
+# 8 GiB, expressed in the same kB unit /proc reports.
+DEFAULT_BUDGET_KB = 8 * 1024 * 1024
 
 
 def multipart_body(payload: bytes) -> bytes:
@@ -243,6 +258,157 @@ def percentile(values: list[float], pct: float) -> float:
     return ordered[min(rank, len(ordered)) - 1]
 
 
+def send_request(host, port, index, fixture, kind, bodies, sem=None):
+    """One POST, recorded the same way whether the caller is serial or concurrent.
+
+    `sem`, when given, is a semaphore that bounds how many requests are on the wire at
+    once. A timeout or a transport error still returns a row, with the status replaced by
+    `TIMEOUT` or `ERROR`, because a dropped request is a result and not a crash.
+    """
+    body = bodies[fixture]
+    headers = {
+        "Content-Type": f"multipart/form-data; boundary={BOUNDARY}",
+        "Content-Length": str(len(body)),
+        "Connection": "close",
+    }
+    row = {
+        "n": index,
+        "fixture": fixture,
+        "kind": kind,
+        "upload_bytes": len(body),
+        "status": 0,
+        "ms": 0.0,
+        "response_bytes": 0,
+        "key": "not_sent",
+        "server_header": "",
+        "sha256": "",
+        "timeout": False,
+        "error": "",
+        "t_start": 0.0,
+        "t_end": 0.0,
+    }
+    if sem is not None:
+        sem.acquire()
+    conn = http.client.HTTPConnection(host, port, timeout=REQUEST_TIMEOUT_S)
+    try:
+        row["t_start"] = time.perf_counter()
+        conn.request("POST", ROUTE, body=body, headers=headers)
+        response = conn.getresponse()
+        payload = response.read()
+        row["t_end"] = time.perf_counter()
+        row["ms"] = (row["t_end"] - row["t_start"]) * 1000.0
+        row["status"] = response.status
+        row["server_header"] = response.getheader("Server") or ""
+        row["response_bytes"] = len(payload)
+        row["sha256"] = hashlib.sha256(payload).hexdigest()
+        try:
+            decoded = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            decoded = None
+        if isinstance(decoded, dict) and "error" in decoded:
+            row["key"] = str(decoded["error"])
+        elif 200 <= row["status"] < 300:
+            row["key"] = "ok"
+        else:
+            row["key"] = "unparsed"
+    except (socket.timeout, TimeoutError) as exc:
+        row["t_end"] = time.perf_counter()
+        row["ms"] = (row["t_end"] - row["t_start"]) * 1000.0
+        row["status"] = "TIMEOUT"
+        row["key"] = "timeout"
+        row["timeout"] = True
+        row["error"] = f"{type(exc).__name__}: {exc}"
+    except (OSError, http.client.HTTPException) as exc:
+        row["t_end"] = time.perf_counter()
+        row["ms"] = (row["t_end"] - row["t_start"]) * 1000.0
+        row["status"] = "ERROR"
+        row["key"] = "client_error"
+        row["error"] = f"{type(exc).__name__}: {exc}"
+    finally:
+        if sem is not None:
+            sem.release()
+        conn.close()
+    return row
+
+
+def peak_in_flight(rows: list[dict]) -> int:
+    """Highest number of request intervals overlapping at one instant.
+
+    Ends are processed before starts at an equal timestamp, so a request that begins
+    exactly as another finishes does not count as simultaneous.
+    """
+    events: list[tuple[float, int]] = []
+    for row in rows:
+        if row["t_end"] > row["t_start"] > 0:
+            events.append((row["t_start"], 1))
+            events.append((row["t_end"], -1))
+    events.sort(key=lambda event: (event[0], event[1]))
+    current = peak = 0
+    for _, delta in events:
+        current += delta
+        peak = max(peak, current)
+    return peak
+
+
+def run_concurrent(host, port, plan, bodies, workers):
+    """Send every request in `plan` from its own thread, at most `workers` on the wire.
+
+    All threads are held at one release event until every one of them has arrived, so the
+    twenty requests start inside a few milliseconds of each other rather than trickling in
+    as threads spin up.
+    """
+    rows: list[dict] = []
+    lock = threading.Lock()
+    release = threading.Event()
+    sem = threading.BoundedSemaphore(workers)
+    arrived = {"count": 0}
+    arrived_cv = threading.Condition()
+
+    def worker(index: int, fixture: str, kind: str) -> None:
+        with arrived_cv:
+            arrived["count"] += 1
+            arrived_cv.notify_all()
+        release.wait(timeout=120)
+        row = send_request(host, port, index, fixture, kind, bodies, sem=sem)
+        with lock:
+            rows.append(row)
+
+    threads = [
+        threading.Thread(target=worker, args=(index, fixture, kind), daemon=True)
+        for index, (fixture, kind) in enumerate(plan, start=1)
+    ]
+    gate_began = time.perf_counter()
+    for thread in threads:
+        thread.start()
+    with arrived_cv:
+        all_here = arrived_cv.wait_for(lambda: arrived["count"] == len(threads), timeout=30)
+    gate_wait_s = time.perf_counter() - gate_began
+    release.set()
+    for thread in threads:
+        thread.join(timeout=REQUEST_TIMEOUT_S + 30)
+    burst_end = time.perf_counter()
+
+    with lock:
+        finished = list(rows)
+    starts = [row["t_start"] for row in finished if row["t_start"] > 0]
+    ends = [row["t_end"] for row in finished if row["t_end"] > 0]
+    wall_s = (max(ends) - min(starts)) if starts and ends else burst_end - gate_began
+    return {
+        "rows": finished,
+        "latency_ms": [row["ms"] for row in finished],
+        "failures": [row["key"] for row in finished if not isinstance(row["status"], int)
+                     or not 200 <= row["status"] < 300],
+        "timeouts": [row["fixture"] for row in finished if row["timeout"]],
+        "workers": workers,
+        "threads": len(threads),
+        "all_arrived": all_here,
+        "gate_wait_s": gate_wait_s,
+        "wall_s": wall_s,
+        "peak": peak_in_flight(finished),
+        "unfinished": len(threads) - len(finished),
+    }
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
@@ -260,7 +426,24 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--compare-report",
         default=str(ROOT / "reports" / "extract_load20.txt"),
-        help="wsgiref report to compare against; empty string skips the table",
+        help="baseline report to compare against; empty string skips the table",
+    )
+    parser.add_argument(
+        "--compare-label",
+        default="the T436 wsgiref run",
+        help="how the baseline report is named in the comparison table",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="requests in flight at once; 1 keeps the sequential record",
+    )
+    parser.add_argument(
+        "--budget-kb",
+        type=int,
+        default=DEFAULT_BUDGET_KB,
+        help="memory budget for the server process in kB; 8388608 is 8 GiB",
     )
     parser.add_argument("--wheel", default=None, help="pinned server wheel to hash")
     parser.add_argument(
@@ -350,7 +533,7 @@ def main(argv=None) -> int:
             )
             return 3
 
-    sampler = RssSampler(proc.pid)
+    sampler = RssSampler(proc.pid, interval=0.02 if args.workers <= 1 else 0.005)
     sampler.start()
     witness = TempWatcher()
     witness.start()
@@ -358,53 +541,28 @@ def main(argv=None) -> int:
     rows: list[dict] = []
     latency_ms: list[float] = []
     failures: list[str] = []
+    timeouts: list[str] = []
+    conc: dict | None = None
 
-    for index, (fixture, kind) in enumerate(plan, start=1):
-        body = bodies[fixture]
-        headers = {
-            "Content-Type": f"multipart/form-data; boundary={BOUNDARY}",
-            "Content-Length": str(len(body)),
-            "Connection": "close",
-        }
-        conn = http.client.HTTPConnection(host, port, timeout=60)
-        try:
-            began = time.perf_counter()
-            conn.request("POST", ROUTE, body=body, headers=headers)
-            response = conn.getresponse()
-            payload = response.read()
-            elapsed_ms = (time.perf_counter() - began) * 1000.0
-            status = response.status
-            server_header = response.getheader("Server") or ""
-        finally:
-            conn.close()
-
-        try:
-            decoded = json.loads(payload.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            decoded = None
-        if isinstance(decoded, dict) and "error" in decoded:
-            key = str(decoded["error"])
-        elif 200 <= status < 300:
-            key = "ok"
-        else:
-            key = "unparsed"
-
-        rows.append(
-            {
-                "n": index,
-                "fixture": fixture,
-                "kind": kind,
-                "upload_bytes": len(body),
-                "status": status,
-                "ms": elapsed_ms,
-                "response_bytes": len(payload),
-                "key": key,
-                "server_header": server_header,
-            }
-        )
-        latency_ms.append(elapsed_ms)
-        if not 200 <= status < 300:
-            failures.append(key)
+    if args.workers <= 1:
+        for index, (fixture, kind) in enumerate(plan, start=1):
+            row = send_request(host, port, index, fixture, kind, bodies)
+            rows.append(row)
+            latency_ms.append(row["ms"])
+            if row["timeout"]:
+                timeouts.append(row["fixture"])
+            if not 200 <= row["status"] < 300:
+                failures.append(row["key"])
+    else:
+        conc = run_concurrent(host, port, plan, bodies, args.workers)
+        rows = sorted(conc["rows"], key=lambda row: row["n"])
+        latency_ms = [row["ms"] for row in rows]
+        failures = [
+            row["key"]
+            for row in rows
+            if not isinstance(row["status"], int) or not 200 <= row["status"] < 300
+        ]
+        timeouts = [row["fixture"] for row in rows if row["timeout"]]
 
     sampler.stop()
     witness.stop()
@@ -443,9 +601,18 @@ def main(argv=None) -> int:
     report = Path(args.report)
     title = args.title
     if title is None:
-        title = f"{args.ticket} — 20 sequential POST /extract requests through web.wsgi:application"
+        if conc is None:
+            title = f"{args.ticket} — 20 sequential POST /extract requests through web.wsgi:application"
+        else:
+            title = (
+                f"{args.ticket} — 20 POST /extract requests, {conc['workers']} in flight, "
+                "through web.wsgi:application"
+            )
         if any("waitress" in name.lower() for name in server_counts):
             title += " under waitress"
+
+    def kv(label: str, value) -> None:
+        add(f"{label:<25}{value}")
 
     out: list[str] = []
     add = out.append
@@ -505,7 +672,11 @@ def main(argv=None) -> int:
     add("")
     add(f"response Server header   {served_by}")
     add("")
-    add("Request plan: 20 requests, one connection each, sequential. Odd requests post")
+    if conc is None:
+        add("Request plan: 20 requests, one connection each, sequential. Odd requests post")
+    else:
+        add(f"Request plan: 20 requests, one connection each, {conc['workers']} in flight, released")
+        add("together from one gate. Odd requests post")
     add(f"`fixtures/sample_sheet_stub.png`; even requests rotate the three")
     add("`fixtures/hostile/` fixtures in the order: " + ", ".join(HOSTILE_FIXTURES) + ".")
     add("")
@@ -525,23 +696,86 @@ def main(argv=None) -> int:
     for key, count in sorted(by_key.items(), key=lambda kv: (-kv[1], kv[0])):
         add(f"    {key:<22} {count}")
     hostile_rows = [row for row in rows if row["kind"] == "hostile"]
-    hostile_admitted = [row for row in hostile_rows if 200 <= row["status"] < 300]
+    hostile_admitted = [
+        row for row in hostile_rows
+        if isinstance(row["status"], int) and 200 <= row["status"] < 300
+    ]
     add(f"hostile requests         {len(hostile_rows)}")
     add(f"  refused (4xx)          {len(hostile_rows) - len(hostile_admitted)}")
     add(f"  admitted (2xx)         {len(hostile_admitted)}: "
         + ", ".join(sorted({row["fixture"] for row in hostile_admitted})))
-    add(f"sum of the 20 latencies  {sum(latency_ms):.1f} ms; one client, so "
-        f"{len(rows) / (sum(latency_ms) / 1000.0):.1f} req/s serial, not a throughput figure")
+    if conc is None:
+        add(f"sum of the 20 latencies  {sum(latency_ms):.1f} ms; one client, so "
+            f"{len(rows) / (sum(latency_ms) / 1000.0):.1f} req/s serial, not a throughput figure")
+    else:
+        add(f"sum of the 20 latencies  {sum(latency_ms):.1f} ms (sum overstates the burst, "
+            "each request waited on the others)")
+        add(f"timeouts                 {len(timeouts)}")
     add("")
     add(f"latency p50              {p50:.3f} ms  (nearest-rank)")
     add(f"latency p95              {p95:.3f} ms  (nearest-rank)")
     add(f"latency min / mean / max {min(latency_ms):.3f} / {sum(latency_ms)/len(latency_ms):.3f} / {max(latency_ms):.3f} ms")
     add("")
+    if conc is not None:
+        kv("workers requested", conc["workers"])
+        kv("request threads", conc["threads"])
+        kv("all threads at the gate",
+           f"{'yes' if conc['all_arrived'] else 'NO'} after {conc['gate_wait_s']*1000:.1f} ms")
+        kv("peak simultaneous", f"{conc['peak']} (overlapping request intervals)")
+        kv("wall clock for the 20", f"{conc['wall_s']*1000:.1f} ms  "
+           f"({len(rows)/conc['wall_s']:.1f} req/s across the burst)")
+        kv("timeouts (60 s)", f"{len(timeouts)}")
+        kv("requests unfinished", conc["unfinished"])
+        status_counts: dict[str, int] = {}
+        for row in rows:
+            status_counts[str(row["status"])] = status_counts.get(str(row["status"]), 0) + 1
+        kv("status codes", ", ".join(
+            f"{code} x{count}" for code, count in sorted(status_counts.items())
+        ))
+        add("")
     add(f"peak RSS (VmHWM)         {peak_kb} kB  ({peak_kb/1024:.1f} MiB)")
-    add(f"  samples taken          {len(sampler.samples)} at 20 ms during the run")
+    add(f"  samples taken          {len(sampler.samples)} at "
+        f"{20 if args.workers <= 1 else 5} ms during the run")
     add(f"  VmHWM at shutdown      {final_hwm if final_hwm is not None else 'gone'} kB")
     add(f"  VmRSS at shutdown      {final_rss if final_rss is not None else 'gone'} kB")
     add("")
+    if conc is not None:
+        add("Memory budget")
+        add("-" * 78)
+        kv("budget (server process)",
+           f"{args.budget_kb} kB  ({args.budget_kb / 1024 / 1024:.2f} GiB)")
+        kv("peak RSS (VmHWM)", f"{peak_kb} kB  ({peak_kb/1024:.1f} MiB)")
+        kv("  share of budget", f"{100.0 * peak_kb / args.budget_kb:.2f} %")
+        kv("  headroom",
+           f"{args.budget_kb - peak_kb} kB  ({(args.budget_kb - peak_kb)/1024/1024:.2f} GiB)")
+        kv("verdict",
+           "within budget" if peak_kb <= args.budget_kb else "OVER BUDGET")
+        add("")
+        ok_rows = [
+            row for row in rows
+            if isinstance(row["status"], int) and 200 <= row["status"] < 300
+        ]
+        err_rows = [
+            row for row in rows
+            if isinstance(row["status"], int) and 400 <= row["status"] < 500
+        ]
+        ok_sizes = sorted({row["response_bytes"] for row in ok_rows})
+        ok_hashes = sorted({row["sha256"] for row in ok_rows})
+        ok_bound = ok_sizes == [PINNED_OK_BODY_BYTES] and ok_hashes == [PINNED_OK_BODY_SHA256]
+        err_sizes = sorted({row["response_bytes"] for row in err_rows})
+        add("Body bound under concurrency")
+        add("-" * 78)
+        kv("pinned success body", f"{PINNED_OK_BODY_BYTES} bytes, sha256 {PINNED_OK_BODY_SHA256}")
+        kv("2xx bodies observed", f"{len(ok_rows)} bodies, sizes {ok_sizes}, "
+           f"{len(ok_hashes)} distinct sha256")
+        kv("  pinned record", "yes, every 2xx body is that record byte for byte"
+           if ok_bound else "NO")
+        if err_rows:
+            kv("4xx bodies observed", f"{len(err_rows)} bodies, sizes {err_sizes} "
+               "(error record only, no upload echoed)")
+        kv("verdict", "the body bound holds" if ok_bound
+           else "the body bound does NOT hold")
+        add("")
     add(f"server exit code         {exit_code} (SIGTERM after the last response)")
     add(f"temp dir scanned         {tempfile.gettempdir()}, /tmp")
     add(f"naijaocr-upload-* before {len(temp_before)}")
@@ -577,10 +811,10 @@ def main(argv=None) -> int:
                 return "n/a"
             return f"{current - base:+.{digits}f}"
 
-        add("Comparison with the T436 wsgiref run")
+        add(f"Comparison with {args.compare_label}")
         add("-" * 78)
         add(f"baseline                 {baseline['path']}")
-        add(f"{'metric':<25}{'wsgiref':>12}{'this run':>12}{'delta':>12}")
+        add(f"{'metric':<25}{'baseline':>12}{'this run':>12}{'delta':>12}")
         add(
             f"{'latency p50 (ms)':<25}{fmt(base_p50):>12}"
             f"{p50:>12.3f}{delta(base_p50, p50):>12}"
@@ -602,14 +836,19 @@ def main(argv=None) -> int:
             f"{'non-2xx responses':<25}{fmt(base_non_ok, 0):>12}"
             f"{len(failures):>12d}{delta(base_non_ok, len(failures), 0):>12}"
         )
-        add(f"temp file left behind    wsgiref: {baseline.get('leftover')}")
+        add(f"temp file left behind    baseline: {baseline.get('leftover')}")
         add(f"                         this run: {'YES: ' + ', '.join(leftover) if leftover else 'no'}")
         add("")
-        add("Delta is this run minus wsgiref; positive latency or RSS is worse. Both runs")
-        add("sent the same 20 bodies to the same route, one client, one connection each.")
-        add("The server interpreter is not identical: T436 used system python3.12; this run")
-        add("uses the repo .venv python3.12 with jsonschema 4.26.0, so dependency and build")
-        add("differences are inside the deltas, not only the WSGI server.")
+        add(f"Delta is this run minus {args.compare_label}; positive latency or RSS is worse.")
+        if conc is None:
+            add("Both runs sent the same 20 bodies to the same route, one client, one connection each.")
+            add("The server interpreter is not identical: T436 used system python3.12; this run")
+            add("uses the repo .venv python3.12 with jsonschema 4.26.0, so dependency and build")
+            add("differences are inside the deltas, not only the WSGI server.")
+        else:
+            add("Both runs sent the same 20 bodies to the same route on the same tree and the same")
+            add("server; the baseline sent them one at a time, so the deltas are what putting 20")
+            add("requests in flight did to latency and memory, not a comparison of two servers.")
         add("")
     elif (
         compare_path
@@ -641,17 +880,27 @@ def main(argv=None) -> int:
 
     add("What this does not prove")
     add("-" * 78)
-    add("- One client, one connection per request, no concurrency, no keep-alive, no TLS,")
-    add("  no supervisor and no restart. Sequential latency says nothing about throughput")
-    add("  under parallel load.")
-    if any("waitress" in name.lower() for name in server_counts):
-        add("- The response Server header names waitress on every request. waitress ran with")
-        add("  its default 4 threads, but one client sending one request at a time does not")
-        add("  exercise the thread pool, keep-alive or a second simultaneous client.")
+    if conc is None:
+        add("- One client, one connection per request, no concurrency, no keep-alive, no TLS,")
+        add("  no supervisor and no restart. Sequential latency says nothing about throughput")
+        add("  under parallel load.")
+        if any("waitress" in name.lower() for name in server_counts):
+            add("- The response Server header names waitress on every request. waitress ran with")
+            add("  its default 4 threads, but one client sending one request at a time does not")
+            add("  exercise the thread pool, keep-alive or a second simultaneous client.")
+        else:
+            add("- The server is the one the response Server header names above; on this host that")
+            add("  is the wsgiref fallback unless gunicorn or waitress is importable. wsgiref is")
+            add("  one process, one request at a time, HTTP/1.0, so these numbers belong to it.")
     else:
-        add("- The server is the one the response Server header names above; on this host that")
-        add("  is the wsgiref fallback unless gunicorn or waitress is importable. wsgiref is")
-        add("  one process, one request at a time, HTTP/1.0, so these numbers belong to it.")
+        add("- This is one burst of 20 requests, not sustained load: no ramp, no repeats, no")
+        add("  mixed client population, no keep-alive, no TLS, no proxy, no supervisor and no")
+        add("  restart. A second burst or a longer run is not measured here.")
+        add("- waitress serves from a fixed thread pool, so 20 sockets in flight is 20 clients")
+        add("  queueing for the threads it has. The wall times above therefore include queueing,")
+        add("  and a different thread count or process count would move them.")
+        add("- One loopback host, one client process: scheduler and loopback contention are part")
+        add("  of every number and are not separated from server work.")
     add("- The extractor behind the route reads no pixels: a 200 means the upload was")
     add("  framed, bounded and passed the contract, not that a sheet was read. The 1x1")
     add("  bomb fixture is admitted by design (T377) and its 200 is pinned, not new.")

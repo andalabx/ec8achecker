@@ -1,0 +1,153 @@
+T459 — 20 POST /extract requests, 20 in flight, through web.wsgi:application under waitress
+==============================================================================
+
+generated            2026-12-09T01:47:41+00:00
+repo                 /home/liskov/work/repos/naijaocr
+git HEAD             401f83d
+git branch           t447-waitress
+interpreter (client) /home/liskov/work/repos/naijaocr/.venv/bin/python  3.12.3
+interpreter (server) .venv/bin/python
+server expected      waitress
+waitress version     3.0.2
+server wheel         waitress-3.0.2-py3-none-any.whl
+wheel bytes          56232
+wheel sha256         c56d67fd6e87c2ee598b76abdd4e96cfad1f24cacdea5078d382b1f9d7b5ed2e
+server command       scripts/serve_prod.sh 127.0.0.1 56559
+listen               http://127.0.0.1:56559/extract
+
+server startup output (from the script itself, before the first request):
+    stderr: server: waitress
+    stderr: command: .venv/bin/python -m waitress --listen=127.0.0.1:56559 web.wsgi:application
+    stderr: INFO:waitress:Serving on http://127.0.0.1:56559
+
+This server wrote no per-request access log, so there is no log cross-check.
+    access-log lines       0
+    the client's status and body-size readings above are the only record
+
+response Server header   waitress (20)
+
+Request plan: 20 requests, one connection each, 20 in flight, released
+together from one gate. Odd requests post
+`fixtures/sample_sheet_stub.png`; even requests rotate the three
+`fixtures/hostile/` fixtures in the order: png_20000x20000_header.png, jpeg_30000x30000_header.jpg, png_ihdr_1x1_bomb_idat.png.
+
+ n  fixture                       kind        up B status        ms  resp B  key
+--------------------------------------------------------------------------------------------
+ 1  sample_sheet_stub.png         valid       7154    200    17.596    1122  ok
+ 2  png_20000x20000_header.png    hostile      213    413    67.406     212  image_too_large
+ 3  sample_sheet_stub.png         valid       7154    200    61.851    1122  ok
+ 4  jpeg_30000x30000_header.jpg   hostile      272    413   129.610     303  image_too_large
+ 5  sample_sheet_stub.png         valid       7154    200    98.581    1122  ok
+ 6  png_ihdr_1x1_bomb_idat.png    hostile   388500    200   154.627    1122  ok
+ 7  sample_sheet_stub.png         valid       7154    200   127.868    1122  ok
+ 8  png_20000x20000_header.png    hostile      213    413    86.096     212  image_too_large
+ 9  sample_sheet_stub.png         valid       7154    200   120.245    1122  ok
+10  jpeg_30000x30000_header.jpg   hostile      272    413    74.448     303  image_too_large
+11  sample_sheet_stub.png         valid       7154    200    64.541    1122  ok
+12  png_ihdr_1x1_bomb_idat.png    hostile   388500    200   164.396    1122  ok
+13  sample_sheet_stub.png         valid       7154    200    82.853    1122  ok
+14  png_20000x20000_header.png    hostile      213    413   109.928     212  image_too_large
+15  sample_sheet_stub.png         valid       7154    200    88.798    1122  ok
+16  jpeg_30000x30000_header.jpg   hostile      272    413    92.200     303  image_too_large
+17  sample_sheet_stub.png         valid       7154    200    41.149    1122  ok
+18  png_ihdr_1x1_bomb_idat.png    hostile   388500    200   163.984    1122  ok
+19  sample_sheet_stub.png         valid       7154    200    42.376    1122  ok
+20  png_20000x20000_header.png    hostile      213    413   130.277     212  image_too_large
+
+Summary
+------------------------------------------------------------------------------
+requests                 20
+2xx                      13
+non-2xx                  7
+    image_too_large        7
+hostile requests         10
+  refused (4xx)          7
+  admitted (2xx)         3: png_ihdr_1x1_bomb_idat.png
+sum of the 20 latencies  1918.8 ms (sum overstates the burst, each request waited on the others)
+timeouts                 0
+
+latency p50              88.798 ms  (nearest-rank)
+latency p95              163.984 ms  (nearest-rank)
+latency min / mean / max 17.596 / 95.941 / 164.396 ms
+
+workers requested        20
+request threads          20
+all threads at the gate  yes after 16.2 ms
+peak simultaneous        20 (overlapping request intervals)
+wall clock for the 20    171.7 ms  (116.5 req/s across the burst)
+timeouts (60 s)          0
+requests unfinished      0
+status codes             200 x13, 413 x7
+
+peak RSS (VmHWM)         25724 kB  (25.1 MiB)
+  samples taken          30 at 5 ms during the run
+  VmHWM at shutdown      25724 kB
+  VmRSS at shutdown      24604 kB
+
+Memory budget
+------------------------------------------------------------------------------
+budget (server process)  8388608 kB  (8.00 GiB)
+peak RSS (VmHWM)         25724 kB  (25.1 MiB)
+  share of budget        0.31 %
+  headroom               8362884 kB  (7.98 GiB)
+verdict                  within budget
+
+Body bound under concurrency
+------------------------------------------------------------------------------
+pinned success body      1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+2xx bodies observed      13 bodies, sizes [1122], 1 distinct sha256
+  pinned record          yes, every 2xx body is that record byte for byte
+4xx bodies observed      7 bodies, sizes [212, 303] (error record only, no upload echoed)
+verdict                  the body bound holds
+
+server exit code         -15 (SIGTERM after the last response)
+temp dir scanned         /home/liskov/.hermes/cache/scratch, /tmp
+naijaocr-upload-* before 0
+naijaocr-upload-* after  0
+  seen mid-request       17 distinct upload file(s)
+    /home/liskov/.hermes/cache/scratch/naijaocr-upload-57g_x0s3.img
+    /home/liskov/.hermes/cache/scratch/naijaocr-upload-710ipn60.img
+    /home/liskov/.hermes/cache/scratch/naijaocr-upload-ee8tq44m.img
+temp file left behind    no (the route's temp file was observed during the
+                         run and is gone at the end, so the check is live)
+
+Comparison with the T447 sequential waitress run
+------------------------------------------------------------------------------
+baseline                 reports/extract_load20_waitress.txt
+metric                       baseline    this run       delta
+latency p50 (ms)                5.383      88.798     +83.415
+latency p95 (ms)                9.512     163.984    +154.472
+peak RSS (kB)                   24340       25724       +1384
+2xx responses                      13          13          +0
+non-2xx responses                   7           7          +0
+temp file left behind    baseline: no
+                         this run: no
+
+Delta is this run minus the T447 sequential waitress run; positive latency or RSS is worse.
+Both runs sent the same 20 bodies to the same route on the same tree and the same
+server; the baseline sent them one at a time, so the deltas are what putting 20
+requests in flight did to latency and memory, not a comparison of two servers.
+
+make check
+------------------------------------------------------------------------------
+command                  make check PYTHON=python3.12
+exit code                0
+tests                    Ran 38 tests in 7.831s
+result                   OK
+
+What this does not prove
+------------------------------------------------------------------------------
+- This is one burst of 20 requests, not sustained load: no ramp, no repeats, no
+  mixed client population, no keep-alive, no TLS, no proxy, no supervisor and no
+  restart. A second burst or a longer run is not measured here.
+- waitress serves from a fixed thread pool, so 20 sockets in flight is 20 clients
+  queueing for the threads it has. The wall times above therefore include queueing,
+  and a different thread count or process count would move them.
+- One loopback host, one client process: scheduler and loopback contention are part
+  of every number and are not separated from server work.
+- The extractor behind the route reads no pixels: a 200 means the upload was
+  framed, bounded and passed the contract, not that a sheet was read. The 1x1
+  bomb fixture is admitted by design (T377) and its 200 is pinned, not new.
+- Peak RSS is one process's lifetime high-water mark, not a memory profile and
+  not a per-request figure.
+
