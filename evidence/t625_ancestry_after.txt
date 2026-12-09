@@ -1,0 +1,39 @@
+# T625 ancestry checks, run 2026-12-09T17:06:48Z in a fresh clone of the live branch
+# clone: /home/liskov/.hermes/cache/scratch/t625/clone2
+# command: git clone --no-hardlinks -b t600-bearer-early-reject /home/liskov/work/repos/naijaocr clone2
+
+$ git status --porcelain
+(no output above means clean)
+
+$ git rev-parse HEAD t600-bearer-early-reject
+d3a51775466707ebea2af63d0ca4f4ee56feb873
+d3a51775466707ebea2af63d0ca4f4ee56feb873
+
+$ git merge-base --is-ancestor e7cd51b t600-bearer-early-reject ; echo exit=$?
+exit=0
+
+$ git merge-base --is-ancestor HEAD t600-bearer-early-reject ; echo exit=$?
+exit=0
+
+$ git rev-list --count e7cd51b..t600-bearer-early-reject
+1
+
+$ git rev-list --count --first-parent e7cd51b..HEAD
+1
+
+$ git merge-base e7cd51b HEAD
+e7cd51b0d1b7a7ec5bd15ce02be9c868bc2b8b8f
+
+$ git log --oneline -3
+d3a5177 evidence: hand the deploy off at e7cd51b with the gate supervisor, its 18000 default and the plain commands (T625)
+e7cd51b evidence: the gate under the supervisor at 7474a69, killed and restarted (T621)
+7474a69 tunnel: supervise the T600 gate on 18000 and make the gate the default target (T621)
+
+$ git merge-base --is-ancestor t600-bearer-early-reject e7cd51b ; echo exit=$?   # the reverse call: must exit 1
+exit=1
+
+$ git rev-list --count edda3d3..t600-bearer-early-reject eb44827
+20
+
+$ git merge-base --is-ancestor 7474a69 e7cd51b ; echo exit=$?
+exit=0
