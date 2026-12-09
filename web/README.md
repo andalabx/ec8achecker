@@ -69,11 +69,20 @@ The extractor behind the route is still `stub_extract`, which reads no pixels. A
 upload arrived intact and the record that came back satisfies the contract; it does not say
 anything was read off the sheet. `reader/README.md` states the same limitation.
 
+## Production entry point
+
+`web/wsgi.py` binds the app as `application`, the name gunicorn loads when it is given none:
+`gunicorn web.wsgi:application`. `scripts/serve_prod.sh` starts it on loopback, choosing
+gunicorn, then waitress, then `wsgiref`, and printing which one ran. Neither production
+server is installed on the build host, so what has been exercised is the wsgiref branch: one
+request, one process, `200`, recorded in `evidence/T432_WSGI_ENTRY.md`. There is still no
+gunicorn or waitress config file, no supervisor, no TLS and no proxy.
+
 ## What is deliberately not here yet
 
 Any page, any upload form, any SVG or canvas overlay, the PDF evidence bundle, job queueing,
-authentication, and any deployment config. This is a development server bound to loopback with
-one route.
+authentication, and any deployment config beyond the loopback script above. This is a
+development server bound to loopback with one route.
 
 ## Rules that apply when more code lands here
 

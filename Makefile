@@ -1,8 +1,8 @@
 # NaijaOCR - one entry point for the test suite.
 #
-# `make check` runs the six contract test files that pin the record schema, the reader
-# entry point, the header-only pixel budget, the HTTP route, the 422 error-key contract
-# and the three T377 hostile fixtures against that budget,
+# `make check` runs the seven contract test files that pin the record schema, the reader
+# entry point, the header-only pixel budget, the HTTP route, the 422 error-key contract,
+# the three T377 hostile fixtures against that budget and the production WSGI entry point,
 # under the standard library runner only (no pytest dependency), and exits non-zero if any
 # test fails.
 
@@ -14,7 +14,8 @@ TEST_FILES = \
 	tests/test_image_budget.py \
 	tests/test_hostile_fixtures.py \
 	tests/test_web_http.py \
-	tests/test_web_error_keys.py
+	tests/test_web_error_keys.py \
+	tests/test_wsgi_entry.py
 
 .PHONY: check
 check:
