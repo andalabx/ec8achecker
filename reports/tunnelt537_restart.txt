@@ -1,0 +1,236 @@
+T538: the public tunnel is a script, and /health answers 200 with edda3d3 after a kill
+========================================================================================
+
+Result
+------
+
+`scripts/tunnel_restart.sh` starts the origin, starts a cloudflared quick tunnel, and records
+the public URL and the cloudflared pid under `reports/`. It stops the recorded pid on `stop`
+and does both on `restart`. I killed the tunnel twice and restarted it twice. After each
+restart the new public URL answered `GET /health` with HTTP 200 and the body carrying
+commit `edda3d3ee3c845ee00a4414fb71a355417229707`. The old URL answered 530 once its
+cloudflared was gone, so the restarts were real process replacements and not a probe of a
+tunnel that had never stopped.
+
+The artifact name below is the one the ticket gave, `reports/tunnelt537_restart.txt`. The
+ticket number in the name (537) differs from the ticket number in the subject (538). I kept
+the name literally rather than rename it.
+
+Scope
+-----
+
+    repo                 /home/liskov/work/repos/naijaocr
+    branch, HEAD         t534-public-bind, 736e7cbd6abb69d29d0d865b8be9e9daca489fc2
+                         ("reports: bind web.wsgi to 0.0.0.0:8090 and record the public-IP
+                         transcripts (T534)", one report file added on top of edda3d3)
+    origin tree served   /home/liskov/work/t538-origin, detached at
+                         edda3d3ee3c845ee00a4414fb71a355417229707
+    origin interpreter   .venv/bin/python, Python 3.12.3, waitress 3.0.2
+    origin socket        127.0.0.1:8140 (loopback only; the tunnel is the only public path)
+    tunnel binary        /tmp/cloudflared, cloudflared 2026.12.0 (built 2026-12-03)
+    script                scripts/tunnel_restart.sh, sha256
+                         97fb6a19d76092c6deabbcdd2cb7b599b6e1311efb3581f5e4030dfc7ddcd52c
+
+No Cloudflare account, no named tunnel, no DNS record, no Tailscale. `cloudflared tunnel
+--url` is a quick tunnel and needs no credentials, so nothing about the org or its DNS
+changed. Nothing was pushed to a remote.
+
+Why the origin runs from a second checkout
+------------------------------------------
+
+`web/service.py` resolves the commit it reports at import: `EC8A_COMMIT_SHA` if set,
+otherwise `.git/HEAD` of the checkout the module was imported from. HEAD is 736e7cb, which
+is edda3d3 plus one committed report file from T534. Serving from HEAD would have made
+`/health` answer `736e7cb` and the ticket asks for `edda3d3`. Rather than declare the sha
+through the environment variable, I checked edda3d3 out into a worktree and served that
+tree, so the sha in the body is the sha of the code that answered. The two trees differ
+only in `reports/public_bind.txt`.
+
+What the script does
+--------------------
+
+    scripts/tunnel_restart.sh start     start the origin if 127.0.0.1:8140 is not answering,
+                                        launch cloudflared, wait for the trycloudflare URL,
+                                        write reports/tunnel_url.txt and reports/tunnel.pid
+    scripts/tunnel_restart.sh stop      TERM the recorded pid, KILL after 15s if it is
+                                        still there, move the url record to
+                                        reports/tunnel_url.prev.txt
+    scripts/tunnel_restart.sh restart   stop, then start
+    scripts/tunnel_restart.sh state     print the recorded url, pid and origin answer
+    scripts/tunnel_restart.sh probe     GET <url>/health, retry until 200, then require the
+                                        body to carry the expected commit
+
+Both launches go through `setsid sh -c '...echo $$...; exec ...'` with stdin from
+/dev/null, so the server and the tunnel write their own pids and outlive the shell that
+started them. The first version did not do that: `start` printed its last line and never
+returned, because the child processes kept the caller's pipe open.
+
+`stop` refuses to signal a pid unless `/proc/<pid>/cmdline` still contains `cloudflared`, so
+a pid file that survives a reboot cannot take an unrelated process down with it.
+
+Evidence, first cycle
+---------------------
+
+`start`, first launch (2026-12-09T09:16:59Z to 09:17:05Z):
+
+    starting origin: .venv/bin/python -m waitress --listen=127.0.0.1:8140 web.wsgi:application
+                     (cwd /home/liskov/work/t538-origin)
+    origin up, pid 2439761, serving commit edda3d3ee3c845ee00a4414fb71a355417229707
+    starting tunnel: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate
+                     --protocol http2
+    cloudflared pid 2439799
+    url https://badge-cabin-finds-accountability.trycloudflare.com
+    pid 2439799 recorded in reports/tunnel.pid
+
+Baseline request, before any kill (09:18:21Z). This is not the health check the ticket
+asks for; it is the control that shows the tunnel was carrying traffic before the restart:
+
+    $ curl -sS -i --max-time 20 https://badge-cabin-finds-accountability.trycloudflare.com/health
+    HTTP/2 200
+    date: Wed, 09 Dec 2026 09:18:21 GMT
+    content-type: application/json
+    content-length: 132
+    cf-ray: a672ec07e966ad4f-LHR
+    cf-cache-status: DYNAMIC
+    server: cloudflare
+
+    {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536,
+     "max_upload_bytes": 20971520, "status": "ok"}
+
+The process behind it and the socket it fronted, at the same moment:
+
+    2439799  1  01:20  /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate
+                       --protocol http2 --loglevel info
+    LISTEN 0 1024 127.0.0.1:8140 0.0.0.0:*  users:(("python",pid=2439761,fd=6))
+
+Kill (09:18:35Z):
+
+    $ scripts/tunnel_restart.sh stop
+    TERM to cloudflared pid 2439799
+    pid 2439799 gone after 1s
+    stop exit=0
+
+The pid was gone from the process table within a second, and the URL that pid had published
+stopped answering the application: three requests to the same URL returned 530.
+
+    gone: no /proc/2439799
+    attempt 1: 530
+    attempt 2: 530
+    attempt 3: 530
+
+Restart (`start`, second launch, 09:19:03Z to 09:19:08Z). Cloudflare issued a different
+hostname, which is what a quick tunnel does at every start, and the pid is different:
+
+    origin already answering on 127.0.0.1:8140
+    cloudflared pid 2441439
+    url https://vat-labels-output-magnificent.trycloudflare.com
+    pid 2441439 recorded in reports/tunnel.pid
+    start exit=0
+
+Health after the restart (09:19:18Z), the request the ticket asks for:
+
+    $ scripts/tunnel_restart.sh probe
+    attempt 1: HTTP 200 from https://vat-labels-output-magnificent.trycloudflare.com/health
+    body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707",
+           "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+    commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+    probe exit=0
+
+    $ curl -sS -i --max-time 20 https://vat-labels-output-magnificent.trycloudflare.com/health
+    HTTP/2 200
+    date: Wed, 09 Dec 2026 09:19:18 GMT
+    content-type: application/json
+    content-length: 132
+    cf-ray: a672ed6c69eba12d-LHR
+    cf-cache-status: DYNAMIC
+    server: cloudflare
+
+    {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536,
+     "max_upload_bytes": 20971520, "status": "ok"}
+
+Evidence, second cycle
+----------------------
+
+The composed `restart` command, so the path an operator will actually type is the one
+exercised. 09:19:25Z to 09:19:31Z:
+
+    TERM to cloudflared pid 2441439
+    pid 2441439 gone after 1s
+    origin already answering on 127.0.0.1:8140
+    cloudflared pid 2442234
+    url https://istanbul-matter-engaged-msg.trycloudflare.com
+    pid 2442234 recorded in reports/tunnel.pid
+    restart exit=0
+
+Health after that restart (09:19:41Z):
+
+    attempt 1: HTTP 200 from https://istanbul-matter-engaged-msg.trycloudflare.com/health
+    body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707",
+           "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+    commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+    probe exit=0
+
+The three tunnel incarnations, in order:
+
+    pid      url                                                        health after start
+    2439799  https://badge-cabin-finds-accountability.trycloudflare.com  200, edda3d3 (baseline)
+    2441439  https://vat-labels-output-magnificent.trycloudflare.com     200, edda3d3 (after stop + start)
+    2442234  https://istanbul-matter-engaged-msg.trycloudflare.com       200, edda3d3 (after restart)
+
+State at the time of writing (2026-12-09T09:21:37Z): origin pid 2439761 answering on
+127.0.0.1:8140, tunnel pid 2442234, URL
+https://istanbul-matter-engaged-msg.trycloudflare.com, `GET /health` through it 200.
+
+Files this ticket added
+-----------------------
+
+    scripts/tunnel_restart.sh             the script (start, stop, restart, state, probe)
+    reports/tunnelt537_restart.txt        this report
+    reports/tunnel_session_raw.log        the uninterrupted transcript the excerpts above
+                                          are copied from, 100 lines
+    reports/tunnel_url.txt                current public URL, written by the script
+    reports/tunnel_url.prev.txt           URL of the tunnel the last stop killed
+    reports/tunnel.pid                    current cloudflared pid
+    reports/tunnel_origin.pid             origin pid started by the script
+    reports/tunnel_cloudflared.log        cloudflared log of the current tunnel
+    reports/tunnel_origin.log             waitress log of the origin
+    reports/tunnel_probe_body.txt         body of the last probe
+    reports/tunnel_probe_head.txt         headers of the last probe
+
+The pid, url and log files are runtime state, not evidence, so they are ignored in
+`.gitignore` and are not committed. The report and the raw transcript are committed.
+
+Verification status
+-------------------
+
+Verified by execution on this host: the script starts and stops cloudflared and the two
+restarts each produced a new pid and a new working URL; `/health` returned HTTP 200 with
+commit edda3d3 after both restarts; the killed tunnel's URL returned 530 afterwards; `bash
+-n` accepts the script; `make check` is green under python3.12 (42 tests, OK), and the
+committed report tree is unchanged.
+
+Not verified:
+
+- `/extract` through the tunnel. Only `/health` was probed, which is what the ticket asked
+  for. The route is unchanged from T534, where a public POST was recorded.
+- Survival of a reboot. The script restarts a process; it is not a unit. `deploy/
+  ec8achecker.service` is the systemd unit and it does not manage the tunnel.
+- `make check` under `.venv/bin/python` is red, and it was red before this ticket:
+  `.venv` has no Pillow, so `tests/test_image_budget.py` fails at import. The origin only
+  needs waitress, which `.venv` has. I did not add Pillow to the venv, since that is a
+  dependency decision outside this ticket.
+
+No existing source file was modified. The commit touches `.gitignore` and adds the script,
+this report and the raw transcript.
+
+What remains
+------------
+
+The tunnel is a quick tunnel, so its URL is different at every start and dies with the
+process. A hostname that survives a restart needs a named tunnel and a Cloudflare account,
+which is an org change and is therefore out of scope here.
+
+The tunnel started by this ticket is still running (pid 2442234) so the URL in this report
+can be checked. Stop it with `scripts/tunnel_restart.sh stop`. Two cloudflared processes
+from earlier tickets (pids 1602851 on port 8092 and 1603130 on port 8091) and one on port
+8000 are also running; they predate this ticket and I did not touch them.

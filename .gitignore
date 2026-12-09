@@ -9,3 +9,14 @@ dist/
 build/
 *.egg-info/
 .DS_Store
+# Quick-tunnel runtime state: pid, public URL and logs are written by
+# scripts/tunnel_restart.sh and belong to the running host, not to the repository.
+reports/tunnel.pid
+reports/tunnel_origin.pid
+reports/tunnel_url.txt
+reports/tunnel_url.prev.txt
+reports/tunnel_cloudflared.log
+reports/tunnel_origin.log
+reports/tunnel_probe_body.txt
+reports/tunnel_probe_head.txt
+

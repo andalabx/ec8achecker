@@ -1,0 +1,100 @@
+2026-12-09T09:16:59Z starting origin: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8140 web.wsgi:application (cwd /home/liskov/work/t538-origin)
+2026-12-09T09:17:00Z origin up, pid 2439761, serving commit edda3d3ee3c845ee00a4414fb71a355417229707
+2026-12-09T09:17:00Z starting tunnel: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2
+2026-12-09T09:17:00Z cloudflared pid 2439799, log /home/liskov/work/repos/naijaocr/reports/tunnel_cloudflared.log
+2026-12-09T09:17:05Z url https://badge-cabin-finds-accountability.trycloudflare.com recorded in /home/liskov/work/repos/naijaocr/reports/tunnel_url.txt
+2026-12-09T09:17:05Z pid 2439799 recorded in /home/liskov/work/repos/naijaocr/reports/tunnel.pid
+=== baseline: GET https://badge-cabin-finds-accountability.trycloudflare.com/health (before any kill) ===
+2026-12-09T09:18:21Z
+HTTP/2 200 
+date: Wed, 09 Dec 2026 09:18:21 GMT
+content-type: application/json
+content-length: 132
+cf-ray: a672ec07e966ad4f-LHR
+cf-cache-status: DYNAMIC
+server: cloudflare
+x-robots-tag: none
+x-robots-tag: none
+
+{"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+=== baseline: process holding the tunnel ===
+    PID    PPID     ELAPSED COMMAND
+2439799       1       01:20 /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2 --loglevel info
+=== baseline: listening socket behind it ===
+LISTEN 0      1024                                127.0.0.1:8140       0.0.0.0:*    users:(("python",pid=2439761,fd=6))                          
+=== kill: scripts/tunnel_restart.sh stop ===
+2026-12-09T09:18:35Z TERM to cloudflared pid 2439799
+2026-12-09T09:18:36Z pid 2439799 gone after 1s
+stop exit=0
+=== after kill: pid 2439799 present? ===
+gone: no /proc/2439799
+    PID COMMAND
+=== after kill: GET https://badge-cabin-finds-accountability.trycloudflare.com/health (expect no 200 from this url) ===
+attempt 1: 530
+attempt 2: 530
+attempt 3: 530
+=== restart: scripts/tunnel_restart.sh start (second launch) ===
+2026-12-09T09:19:03Z origin already answering on 127.0.0.1:8140
+2026-12-09T09:19:03Z starting tunnel: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2
+2026-12-09T09:19:03Z cloudflared pid 2441439, log /home/liskov/work/repos/naijaocr/reports/tunnel_cloudflared.log
+2026-12-09T09:19:08Z url https://vat-labels-output-magnificent.trycloudflare.com recorded in /home/liskov/work/repos/naijaocr/reports/tunnel_url.txt
+2026-12-09T09:19:08Z pid 2441439 recorded in /home/liskov/work/repos/naijaocr/reports/tunnel.pid
+start exit=0
+=== after restart: state ===
+2026-12-09T09:19:08Z url    https://vat-labels-output-magnificent.trycloudflare.com
+2026-12-09T09:19:08Z pid    2441439
+2026-12-09T09:19:08Z origin 127.0.0.1:8140 http 200
+=== after restart: process table ===
+    PID    PPID     ELAPSED COMMAND
+2441439       1       00:05 /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2 --loglevel info
+=== after restart: scripts/tunnel_restart.sh probe against https://vat-labels-output-magnificent.trycloudflare.com ===
+2026-12-09T09:19:18Z attempt 1: HTTP 200 from https://vat-labels-output-magnificent.trycloudflare.com/health
+2026-12-09T09:19:18Z body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T09:19:18Z commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+probe exit=0
+=== after restart: raw GET https://vat-labels-output-magnificent.trycloudflare.com/health ===
+2026-12-09T09:19:18Z
+HTTP/2 200 
+date: Wed, 09 Dec 2026 09:19:18 GMT
+content-type: application/json
+content-length: 132
+cf-ray: a672ed6c69eba12d-LHR
+cf-cache-status: DYNAMIC
+server: cloudflare
+x-robots-tag: none
+x-robots-tag: none
+
+{"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+=== second cycle: scripts/tunnel_restart.sh restart (stop+start in one command) ===
+2026-12-09T09:19:25Z TERM to cloudflared pid 2441439
+2026-12-09T09:19:26Z pid 2441439 gone after 1s
+2026-12-09T09:19:26Z origin already answering on 127.0.0.1:8140
+2026-12-09T09:19:26Z starting tunnel: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2
+2026-12-09T09:19:26Z cloudflared pid 2442234, log /home/liskov/work/repos/naijaocr/reports/tunnel_cloudflared.log
+2026-12-09T09:19:31Z url https://istanbul-matter-engaged-msg.trycloudflare.com recorded in /home/liskov/work/repos/naijaocr/reports/tunnel_url.txt
+2026-12-09T09:19:31Z pid 2442234 recorded in /home/liskov/work/repos/naijaocr/reports/tunnel.pid
+restart exit=0
+=== after second cycle: state ===
+2026-12-09T09:19:31Z url    https://istanbul-matter-engaged-msg.trycloudflare.com
+2026-12-09T09:19:31Z pid    2442234
+2026-12-09T09:19:31Z origin 127.0.0.1:8140 http 200
+=== second cycle: probe https://istanbul-matter-engaged-msg.trycloudflare.com ===
+2026-12-09T09:19:41Z attempt 1: HTTP 200 from https://istanbul-matter-engaged-msg.trycloudflare.com/health
+2026-12-09T09:19:41Z body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T09:19:41Z commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+probe exit=0
+=== second cycle: raw GET https://istanbul-matter-engaged-msg.trycloudflare.com/health ===
+2026-12-09T09:19:41Z
+HTTP/2 200 
+date: Wed, 09 Dec 2026 09:19:41 GMT
+content-type: application/json
+content-length: 132
+cf-ray: a672edfa2bd057aa-LHR
+cf-cache-status: DYNAMIC
+server: cloudflare
+x-robots-tag: none
+x-robots-tag: none
+
+{"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+=== restart history: pid/url pairs recorded ===
+origin pid 2439761
