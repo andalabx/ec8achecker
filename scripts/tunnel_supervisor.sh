@@ -8,18 +8,28 @@
 # reports/, and when the child exits it logs the reason, records the exit code and starts a new
 # tunnel, up to a bounded number of restarts. It gives up loudly instead of looping forever.
 #
-# It also owns the origin side of the pair by default (EC8A_ORIGIN_SUPERVISE=1): `start` starts
-# waitress on 127.0.0.1:$EC8A_ORIGIN_PORT if nothing answers /health there, and a watchdog polls
-# /health while cloudflared runs. Two missed checks restart waitress, so a dead origin is a few
-# seconds of 502 on the same tunnel URL instead of a 502 that stays up until a person acts. Set
-# EC8A_ORIGIN_SUPERVISE=0 on a host where systemd owns the origin; the supervisor then only
-# checks it and refuses to start a tunnel over a dead one, as it did before T557.
+# Since T600 the process the public tunnel has to reach is the gate, `web.front`, listening on
+# 127.0.0.1:18000 in front of waitress on 127.0.0.1:8140. The defaults below say so: the tunnel
+# targets 18000, EC8A_ORIGIN_SUPERVISE defaults to 0 because waitress is not the public process
+# and must never be started on the gate's port, and the supervisor owns the gate itself
+# (EC8A_GATE_SUPERVISE=1). `start` launches `web.front` when /health on 18000 is not 200, a
+# watchdog restarts it when it dies, and `stop` takes it down. A plain `start`, `restart` or
+# `status` with no variables set therefore keeps the gate on 18000. T617 proved what the old
+# defaults did: an unset EC8A_ORIGIN_PORT pointed the tunnel at waitress on 8140, so the public
+# path answered from the origin and the gate was not in it at all.
+#
+# EC8A_ORIGIN_SUPERVISE=1 still means what it did for T557: the supervisor starts and watches
+# waitress on $EC8A_ORIGIN_PORT itself, for a host where the origin is the public process and no
+# gate stands in front of it. Do not set it while the gate is in place; it would start waitress
+# on the gate's port. With both supervisors off the supervisor only checks $EC8A_ORIGIN_PORT and
+# refuses to start a tunnel over a dead one.
 #
 #   scripts/tunnel_supervisor.sh start     start the origin if it is down, launch the supervisor
 #                                          itself detached; wait for the first URL and print it
 #   scripts/tunnel_supervisor.sh stop      TERM the supervisor (it TERMs its child), then sweep
 #   scripts/tunnel_supervisor.sh restart   stop, then start: one command that brings the pair back
-#   scripts/tunnel_supervisor.sh status    supervisor pid, tunnel pid, URL, origin pid + code, last exit
+#   scripts/tunnel_supervisor.sh status    supervisor pid, tunnel pid, URL, gate pid + /health
+#                                          code, upstream code, supervise flags, last exit
 #   scripts/tunnel_supervisor.sh probe     GET <url>/health, assert 200 and record the commit
 #   scripts/tunnel_supervisor.sh incarnations   print this run's pid/url/exit-code table
 #   scripts/tunnel_supervisor.sh run       the supervision loop in the foreground
@@ -31,6 +41,8 @@
 #   tunnel_url.prev.txt               the URL the previous incarnation published
 #   tunnel_origin.pid                 current waitress pid, when the supervisor started it
 #   tunnel_origin.log                 waitress stdout and stderr, appended across restarts
+#   tunnel_gate.pid                   current web.front (gate) pid, when the supervisor owns it
+#   tunnel_gate.log                   gate stdout and stderr, appended across restarts
 #   tunnel_supervisor.pid             supervisor pid
 #   tunnel_supervisor.exit            the supervisor's own exit status, written on exit
 #   tunnel_supervisor.log             one line per event, UTC timestamped
@@ -47,8 +59,12 @@
 # No Cloudflare account and no org change: `cloudflared tunnel --url` is a quick tunnel, so the
 # hostname changes at every incarnation. No systemd unit, nothing enabled at boot.
 #
-# Knobs (env): EC8A_ORIGIN_PORT (8140), EC8A_SERVE_DIR (/home/liskov/work/t538-origin),
-# EC8A_STATE_DIR (<repo>/reports), EC8A_ORIGIN_SUPERVISE (1), EC8A_ORIGIN_CHECK (5),
+# Knobs (env): EC8A_ORIGIN_PORT (18000, the port the tunnel targets and /health is polled on),
+# EC8A_UPSTREAM_PORT (8140, what the gate forwards an authorised request to),
+# EC8A_SERVE_DIR (/home/liskov/work/t538-origin, only for EC8A_ORIGIN_SUPERVISE=1),
+# EC8A_STATE_DIR (<repo>/reports), EC8A_GATE_SUPERVISE (1), EC8A_TOKEN_FILE
+# (/home/liskov/.config/ec8achecker/extract-token, the file the origin's token comes from),
+# EC8A_ORIGIN_SUPERVISE (0), EC8A_ORIGIN_CHECK (5),
 # EC8A_ORIGIN_FAILS (2), EC8A_ORIGIN_WAIT (30), EC8A_MAX_RESTARTS (5), EC8A_MAX_FAST_FAILS (3),
 # EC8A_FAST_FAIL_SECS (20), EC8A_RESTART_DELAY (3), EC8A_URL_WAIT (60),
 # EC8A_PROBE_TRIES (24), EC8A_PROBE_WAIT (5), EC8A_EXPECT_COMMIT (unset: accept and record),
@@ -58,12 +74,15 @@ set -o pipefail
 
 REPO_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 SELF=$REPO_DIR/scripts/tunnel_supervisor.sh
-ORIGIN_PORT=${EC8A_ORIGIN_PORT:-8140}
+ORIGIN_PORT=${EC8A_ORIGIN_PORT:-18000}
+UPSTREAM_PORT=${EC8A_UPSTREAM_PORT:-8140}
 SERVE_DIR=${EC8A_SERVE_DIR:-/home/liskov/work/t538-origin}
 STATE_DIR=${EC8A_STATE_DIR:-$REPO_DIR/reports}
 PYTHON=${PYTHON:-$REPO_DIR/.venv/bin/python}
 EXPECT_COMMIT=${EC8A_EXPECT_COMMIT:-}
-ORIGIN_SUPERVISE=${EC8A_ORIGIN_SUPERVISE:-1}
+GATE_SUPERVISE=${EC8A_GATE_SUPERVISE:-1}
+TOKEN_FILE=${EC8A_TOKEN_FILE:-/home/liskov/.config/ec8achecker/extract-token}
+ORIGIN_SUPERVISE=${EC8A_ORIGIN_SUPERVISE:-0}
 ORIGIN_CHECK=${EC8A_ORIGIN_CHECK:-5}
 ORIGIN_FAILS=${EC8A_ORIGIN_FAILS:-2}
 ORIGIN_WAIT=${EC8A_ORIGIN_WAIT:-30}
@@ -81,6 +100,9 @@ PID_FILE=$STATE_DIR/tunnel.pid
 ORIGIN_PID_FILE=$STATE_DIR/tunnel_origin.pid
 ORIGIN_LOG=$STATE_DIR/tunnel_origin.log
 ORIGIN_LOCK=$STATE_DIR/tunnel_origin.lock
+GATE_PID_FILE=$STATE_DIR/tunnel_gate.pid
+GATE_LOG=$STATE_DIR/tunnel_gate.log
+GATE_LOCK=$STATE_DIR/tunnel_gate.lock
 PROBE_BODY=$STATE_DIR/tunnel_probe_body.txt
 PROBE_HEAD=$STATE_DIR/tunnel_probe_head.txt
 
@@ -123,9 +145,54 @@ alive_as() { # pid, needle that must appear in /proc/<pid>/cmdline
     tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q -- "$needle"
 }
 
-origin_code() {
+# A pid file can be missing while the process is up (a hand-started gate, a state dir that was
+# cleaned). Reading the process table is how `status` and `stop` still name the live gate pid
+# instead of reporting none, and how `start` adopts a gate it did not launch rather than starting
+# a second one that would lose the bind.
+find_pid_on_port() { # port, argv needle -> pid, or 1
+    local p cmd
+    for p in /proc/[0-9]*; do
+        [ -r "$p/cmdline" ] || continue
+        cmd=$(tr '\0' ' ' <"$p/cmdline" 2>/dev/null) || continue
+        printf '%s' "$cmd" | grep -q -- "--listen=127.0.0.1:$1" || continue
+        printf '%s' "$cmd" | grep -q -- "$2" || continue
+        printf '%s\n' "${p#/proc/}"
+        return 0
+    done
+    return 1
+}
+
+gate_pid() { # the live gate pid: the pid file, else a match in the process table
+    local pid
+    pid=$(read_pid "$GATE_PID_FILE")
+    if [ -n "$pid" ] && alive_as "$pid" web.front; then
+        printf '%s\n' "$pid"
+        return 0
+    fi
+    pid=$(find_pid_on_port "$ORIGIN_PORT" web.front) || return 1
+    printf '%s\n' "$pid" >"$GATE_PID_FILE" 2>/dev/null
+    printf '%s\n' "$pid"
+}
+
+# The gate reads EC8A_EXTRACT_TOKEN, the same variable and the same file the origin uses.
+# The value is never printed and never passed on a command line, so it does not appear in `ps`
+# for anyone but the gate's own process.
+gate_token() {
+    [ -n "${EC8A_EXTRACT_TOKEN:-}" ] && return 0
+    [ -r "$TOKEN_FILE" ] || return 1
+    EC8A_EXTRACT_TOKEN=$(sed -n 's/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}EC8A_EXTRACT_TOKEN=//p' \
+        "$TOKEN_FILE" 2>/dev/null | tail -n 1 | tr -d "\"'")
+    export EC8A_EXTRACT_TOKEN
+    [ -n "$EC8A_EXTRACT_TOKEN" ]
+}
+
+http_code() { # port -> the /health status code, or nothing
     curl -sS -o /dev/null -w '%{http_code}' --max-time 5 \
-        "http://127.0.0.1:$ORIGIN_PORT/health" 2>/dev/null
+        "http://127.0.0.1:$1/health" 2>/dev/null
+}
+
+origin_code() {
+    http_code "$ORIGIN_PORT"
 }
 
 # The supervisor is a plain background process; it does not need its own session per child,
@@ -236,6 +303,146 @@ _start_origin_locked() {
     commit=$(origin_commit)
     sup_log "origin: pid $pid answering 200, serving commit ${commit:-unknown}"
     return 0
+}
+
+# ------------------------------------------------------------------------------- gate (web.front)
+
+# The gate is the process the tunnel targets, so it gets the same treatment waitress gets under
+# EC8A_ORIGIN_SUPERVISE=1: a pid file, a start that replaces a process which holds the port but
+# does not answer, a stop that waits for the pid to go, and a watchdog that brings it back.
+stop_gate_pid() { # pid, why -> 0 when the pid is gone
+    local pid=$1 why=${2:-stopping} i=0
+    [ -n "$pid" ] || return 0
+    alive_as "$pid" web.front || return 0
+    sup_log "gate: TERM to web.front pid $pid ($why)"
+    kill -TERM "$pid" 2>/dev/null
+    while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 10 ]; do
+        sleep 1
+        i=$((i + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        sup_log "gate: web.front pid $pid still alive after 10s, KILL"
+        kill -KILL "$pid" 2>/dev/null
+        sleep 1
+    fi
+    if kill -0 "$pid" 2>/dev/null; then
+        sup_log "gate: web.front pid $pid survived KILL"
+        return 1
+    fi
+    sup_log "gate: web.front pid $pid gone"
+    return 0
+}
+
+# Same flock discipline as start_origin: the watchdog and the tunnel-restart path can both reach
+# here, and two gates racing for 18000 would leave the pid file naming the process that lost.
+start_gate() {
+    local rc
+    exec 7>"$GATE_LOCK" || return 1
+    if ! flock -w "$ORIGIN_WAIT" 7; then
+        sup_log "gate: another start holds $(rel "$GATE_LOCK") after ${ORIGIN_WAIT}s"
+        exec 7>&-
+        return 1
+    fi
+    _start_gate_locked
+    rc=$?
+    flock -u 7
+    exec 7>&-
+    return "$rc"
+}
+
+_start_gate_locked() {
+    local code old pid waited=0 ticks
+    code=$(origin_code)
+    if [ "$code" = "200" ]; then
+        old=$(gate_pid)
+        sup_log "gate: 127.0.0.1:$ORIGIN_PORT already answering 200${old:+ (pid $old)}"
+        return 0
+    fi
+    old=$(read_pid "$GATE_PID_FILE")
+    if [ -n "$old" ] && alive_as "$old" web.front; then
+        sup_log "gate: pid $old is alive but /health answered http ${code:-none}; replacing it"
+        stop_gate_pid "$old" "not answering /health" || return 1
+    fi
+    if ! gate_token; then
+        sup_log "gate: cannot start: EC8A_EXTRACT_TOKEN is unset and $TOKEN_FILE is not readable"
+        return 1
+    fi
+    rm -f "$GATE_PID_FILE"
+    sup_log "gate: starting: $PYTHON -m web.front --listen=127.0.0.1:$ORIGIN_PORT --upstream=127.0.0.1:$UPSTREAM_PORT (cwd $(rel "$REPO_DIR"))"
+    pid=$( cd "$REPO_DIR" && launch_detached "$GATE_PID_FILE" "$GATE_LOG" \
+        "$PYTHON" -m web.front --listen="127.0.0.1:$ORIGIN_PORT" \
+        --upstream="127.0.0.1:$UPSTREAM_PORT" 9>&- 8>&- 7>&- )
+    if [ -z "$pid" ]; then
+        sup_log "gate: web.front did not write its pid to $(rel "$GATE_PID_FILE") (see $(rel "$GATE_LOG"))"
+        return 1
+    fi
+    sup_log "gate: web.front pid $pid, log $(rel "$GATE_LOG")"
+    ticks=$((ORIGIN_WAIT * 5))
+    while [ "$waited" -lt "$ticks" ]; do
+        [ "$(origin_code)" = "200" ] && break
+        if ! kill -0 "$pid" 2>/dev/null; then
+            sup_log "gate: web.front pid $pid exited before answering /health (see $(rel "$GATE_LOG"))"
+            return 1
+        fi
+        sleep 0.2 2>/dev/null || sleep 1
+        waited=$((waited + 1))
+    done
+    if [ "$(origin_code)" != "200" ]; then
+        sup_log "gate: web.front pid $pid still not answering 200 after ${ORIGIN_WAIT}s"
+        return 1
+    fi
+    sup_log "gate: pid $pid answering 200 on 127.0.0.1:$ORIGIN_PORT, forwarding to 127.0.0.1:$UPSTREAM_PORT"
+    return 0
+}
+
+# The gate watchdog. It is what makes a killed gate a few seconds of 502 instead of a 502 that
+# stays until a person notices, and it never touches cloudflared, so the URL survives it.
+gate_watch() {
+    local misses=0 code gpid parent=$$
+    sup_log "gate watchdog: checking 127.0.0.1:$ORIGIN_PORT every ${ORIGIN_CHECK}s, restart after ${ORIGIN_FAILS} consecutive misses"
+    while kill -0 "$parent" 2>/dev/null; do
+        sleep "$ORIGIN_CHECK"
+        code=$(origin_code)
+        if [ "$code" = "200" ]; then
+            if [ "$misses" -ne 0 ]; then
+                sup_log "gate watchdog: 127.0.0.1:$ORIGIN_PORT back to 200"
+            fi
+            misses=0
+            continue
+        fi
+        misses=$((misses + 1))
+        sup_log "gate watchdog: 127.0.0.1:$ORIGIN_PORT http ${code:-none}, miss $misses of $ORIGIN_FAILS"
+        if [ "$misses" -ge "$ORIGIN_FAILS" ]; then
+            gpid=$(read_pid "$GATE_PID_FILE")
+            sup_log "gate watchdog: gate pid ${gpid:-none} is not answering while cloudflared is up (the URL serves 502); restarting the gate"
+            if start_gate; then
+                misses=0
+            else
+                sup_log "gate watchdog: restart failed; the URL stays 502 and the next check retries"
+                sleep "$ORIGIN_CHECK"
+            fi
+        fi
+    done
+}
+
+# One place that decides what should be answering $ORIGIN_PORT, so the startup path, the watchdog
+# and the post-cloudflared-restart path cannot disagree about it.
+ensure_front() { # 0 when 127.0.0.1:$ORIGIN_PORT answers 200
+    local code
+    code=$(origin_code)
+    [ "$code" = "200" ] && return 0
+    if [ "$ORIGIN_SUPERVISE" = 1 ]; then
+        sup_log "origin 127.0.0.1:$ORIGIN_PORT answered http ${code:-none}; starting waitress (EC8A_ORIGIN_SUPERVISE=1)"
+        start_origin
+        return $?
+    fi
+    if [ "$GATE_SUPERVISE" = 1 ]; then
+        sup_log "gate 127.0.0.1:$ORIGIN_PORT answered http ${code:-none}; starting web.front in front of 127.0.0.1:$UPSTREAM_PORT (EC8A_GATE_SUPERVISE=1)"
+        start_gate
+        return $?
+    fi
+    sup_log "127.0.0.1:$ORIGIN_PORT answered http ${code:-none} and nothing is supervised to start it (EC8A_ORIGIN_SUPERVISE=0, EC8A_GATE_SUPERVISE=0)"
+    return 1
 }
 
 # Poll /health while cloudflared runs. Runs as a background child of the supervisor and is
@@ -369,25 +576,25 @@ run_supervisor() {
     fi
     rm -f "$PID_FILE"
 
-    local ocode
+    local ocode gpid0
     ocode=$(origin_code)
-    if [ "$ocode" != "200" ]; then
-        if [ "$ORIGIN_SUPERVISE" = 1 ]; then
-            sup_log "origin 127.0.0.1:$ORIGIN_PORT answered http ${ocode:-none}, not 200; starting it (EC8A_ORIGIN_SUPERVISE=1)"
-            start_origin || die "origin 127.0.0.1:$ORIGIN_PORT could not be started (see $(rel "$ORIGIN_LOG")); a tunnel over it would serve 502"
-        else
-            die "origin 127.0.0.1:$ORIGIN_PORT answered http ${ocode:-none}, not 200; a tunnel over it would serve 502. Start it with: scripts/tunnel_restart.sh start (or unset EC8A_ORIGIN_SUPERVISE=0)"
-        fi
-    else
-        sup_log "origin 127.0.0.1:$ORIGIN_PORT answering 200"
+    if [ "$ocode" = "200" ]; then
+        gpid0=$(gate_pid 2>/dev/null || printf '')
+        sup_log "127.0.0.1:$ORIGIN_PORT answering 200${gpid0:+ (gate pid $gpid0)}"
+    elif ! ensure_front; then
+        die "127.0.0.1:$ORIGIN_PORT answered http ${ocode:-none}, not 200, and nothing is configured to start it; a tunnel over it would serve 502"
     fi
 
     if [ "$ORIGIN_SUPERVISE" = 1 ]; then
         origin_watch 9>&- &
         ORIGIN_WATCH_PID=$!
-        sup_log "origin watchdog pid $ORIGIN_WATCH_PID started"
+        sup_log "origin watchdog pid $ORIGIN_WATCH_PID started (waitress on 127.0.0.1:$ORIGIN_PORT)"
+    elif [ "$GATE_SUPERVISE" = 1 ]; then
+        gate_watch 9>&- 7>&- &
+        ORIGIN_WATCH_PID=$!
+        sup_log "gate watchdog pid $ORIGIN_WATCH_PID started (web.front on 127.0.0.1:$ORIGIN_PORT)"
     else
-        sup_log "origin watchdog disabled (EC8A_ORIGIN_SUPERVISE=0): the origin is checked, not restarted"
+        sup_log "origin and gate watchdogs disabled (EC8A_ORIGIN_SUPERVISE=0, EC8A_GATE_SUPERVISE=0): 127.0.0.1:$ORIGIN_PORT is checked, not restarted"
     fi
 
     while :; do
@@ -470,9 +677,9 @@ run_supervisor() {
         fi
         restarts=$((restarts + 1))
         ocode=$(origin_code)
-        if [ "$ocode" != "200" ] && [ "$ORIGIN_SUPERVISE" = 1 ]; then
-            sup_log "restart $restarts of $MAX_RESTARTS: origin 127.0.0.1:$ORIGIN_PORT answered http ${ocode:-none}, starting it before the new tunnel"
-            start_origin || sup_log "origin still not 200; starting the tunnel anyway and the watchdog keeps trying"
+        if [ "$ocode" != "200" ]; then
+            sup_log "restart $restarts of $MAX_RESTARTS: 127.0.0.1:$ORIGIN_PORT answered http ${ocode:-none}, bringing it back before the new tunnel"
+            ensure_front || sup_log "127.0.0.1:$ORIGIN_PORT still not 200; starting the tunnel anyway and the watchdog keeps trying"
             ocode=$(origin_code)
         fi
         sup_log "restart $restarts of $MAX_RESTARTS in ${RESTART_DELAY}s, because pid $pid $reason; origin 127.0.0.1:$ORIGIN_PORT http ${ocode:-none}"
@@ -516,7 +723,7 @@ cmd_start() {
 }
 
 cmd_stop() {
-    local sup waited=0 cpid
+    local sup waited=0 cpid gpid
     sup=$(read_pid "$SUP_PID_FILE")
     if [ -z "$sup" ]; then
         say "no supervisor pid in $(rel "$SUP_PID_FILE"); nothing to stop"
@@ -560,6 +767,22 @@ cmd_stop() {
         say "cloudflared pid $cpid gone"
     fi
     rm -f "$PID_FILE"
+
+    # The gate is the supervisor's other child when EC8A_GATE_SUPERVISE=1. A gate that was hand
+    # started before the supervisor owned it is adopted here, so `stop` does not leave an old
+    # web.front holding 18000 while the next supervisor tries to start its own, and `restart`
+    # replaces the gate instead of adopting a process nobody watches.
+    gpid=$(read_pid "$GATE_PID_FILE")
+    if [ -z "$gpid" ]; then
+        gpid=$(find_pid_on_port "$ORIGIN_PORT" web.front || printf '')
+    fi
+    if [ -n "$gpid" ] && alive_as "$gpid" web.front; then
+        stop_gate_pid "$gpid" "stop" || return 1
+        say "gate pid $gpid gone"
+    else
+        say "no live gate: no pid in $(rel "$GATE_PID_FILE") and no web.front on 127.0.0.1:$ORIGIN_PORT"
+    fi
+    rm -f "$GATE_PID_FILE"
 }
 
 cmd_restart() {
@@ -568,7 +791,7 @@ cmd_restart() {
 }
 
 cmd_status() {
-    local sup cpid url last opid ocode origin_state
+    local sup cpid url last opid ocode origin_state gpid gate_state ucode
     sup=$(read_pid "$SUP_PID_FILE")
     cpid=$(read_pid "$PID_FILE")
     opid=$(read_pid "$ORIGIN_PID_FILE")
@@ -585,12 +808,23 @@ cmd_status() {
     fi
     say "url    $url"
     ocode=$(origin_code)
+    gpid=$(gate_pid 2>/dev/null || printf '')
+    if [ -n "$gpid" ] && alive_as "$gpid" web.front; then
+        gate_state="running"
+    else
+        gate_state="not running"
+    fi
+    say "origin 127.0.0.1:$ORIGIN_PORT http $ocode, gate pid ${gpid:-none} $gate_state, supervise $ORIGIN_SUPERVISE, gate supervise $GATE_SUPERVISE"
+    if [ -z "$opid" ] || ! alive_as "$opid" waitress; then
+        opid=$(find_pid_on_port "$UPSTREAM_PORT" waitress || printf '')
+    fi
     if [ -n "$opid" ] && alive_as "$opid" waitress; then
         origin_state="pid $opid running"
     else
         origin_state="pid ${opid:-none} not running"
     fi
-    say "origin 127.0.0.1:$ORIGIN_PORT http $ocode, waitress $origin_state, supervise $ORIGIN_SUPERVISE"
+    ucode=$(http_code "$UPSTREAM_PORT")
+    say "upstream 127.0.0.1:$UPSTREAM_PORT http ${ucode:-none}, waitress $origin_state (not supervised)"
     last=$(awk -F'\t' '!/^#/ && NF>=7 {l=$0} END {print l}' "$SUP_TSV" 2>/dev/null)
     [ -n "$last" ] && say "last   ${last}"
     return 0
