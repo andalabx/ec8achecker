@@ -3,6 +3,10 @@
 #
 # Pillow is a test dependency only: tests/test_image_budget.py writes real PNGs for the
 # accepted path. The reader itself parses headers from bytes and does not import it.
+#
+# The provenance tamper suite renders a PDF and reads it back, so it needs the
+# provenance requirement set as well.
 pytest>=8,<10
 Pillow>=10,<14
+-r requirements-provenance.txt
 -r requirements.txt
