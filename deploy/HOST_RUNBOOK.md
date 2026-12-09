@@ -42,6 +42,15 @@ Amended by T549 (engineering) on branch `t549-tunnel-supervisor`: section 10.1 n
 dead until someone runs `start` again, and section 12 stops saying nothing restarts the tunnel. The
 transcript is `reports/tunnel_supervisor.txt`. Nothing else in this file changed in that ticket.
 
+Amended by T552 (engineering) on branch `t552-supervisor-runbook`: section 10.1's closing paragraph
+became section 10.2, which carries the supervisor's commands, its state files, the order of a cold
+start (origin first — the supervisor refuses a tunnel over a dead one), its restart policy as exit
+codes, and its knobs; section 9 gains one pointer to it. The ticket named section 9 because that is
+where the cold-start and restart commands were when it was written; in this tree they are 10.1, and
+that is where the pointer's target sits. The commands were then followed from a cold shell with
+nothing on :8140 and no tunnel, and the run is `reports/runbook_coldstart_from_text.txt`. Nothing
+else in this file changed in that ticket.
+
 Scope: documents and config only. Nothing was installed beyond the venv T447 built, nothing was
 pushed and nothing was deployed. No host in this fleet has the layout below; the unit is a draft
 that has been parsed, not enabled.
@@ -442,6 +451,11 @@ mismatch (1) from a setup failure (2), or a flag the target cannot reach — `--
 The extractor behind the route is still `stub_extract`: a 200 proves the upload arrived, was
 bounded, went through the route and satisfied the contract. It does not prove a sheet was read.
 
+This section starts its own server on a free loopback port and stops it again, so it neither needs
+nor touches the public tunnel. If the app under test is the one behind the quick tunnel, section
+10.2 is the supervisor, and `scripts/tunnel_supervisor.sh probe` is section 8.1's assertion — 200
+plus the serving sha — made through the tunnel instead of on loopback.
+
 Transcript §4 is this exact request against the unit's flags.
 
 ## 10. Restart, stop, and what happens to in-flight work
@@ -597,13 +611,163 @@ What this does not do: it is not a unit, nothing starts it at boot, it has no `R
 hostname changes at every `start`. A hostname that survives needs a named tunnel and a Cloudflare
 account, which is an org change and is not in this runbook.
 
-A tunnel that dies on its own is T549's problem, and `scripts/tunnel_supervisor.sh` is the answer
-to it: `start` launches it, it writes the same `reports/tunnel.pid` and `reports/tunnel_url.txt`,
-and when cloudflared exits it logs the reason and the exit code and starts a new tunnel, up to
-`EC8A_MAX_RESTARTS` (5) restarts before exiting 1, or 2 if cloudflared never publishes a URL. It is
-still a script and not a unit: nothing restarts *it*, and the supervisor's own death is as quiet as
-the tunnel's used to be. Its modes are `start`, `stop`, `status`, `probe`, `incarnations` and the
-foreground `run`, and its transcript is `reports/tunnel_supervisor.txt`.
+A tunnel that dies on its own is what section 10.2 answers, with `scripts/tunnel_supervisor.sh`: it
+starts cloudflared, writes the same two files, and replaces a child that exits. Read 10.1 for the
+tunnel itself and 10.2 for the supervisor; they write the same `$STATE_DIR/tunnel.pid` and
+`$STATE_DIR/tunnel_url.txt`, so run one of them, not both.
+
+### 10.2 Supervising the tunnel: what happens when cloudflared dies
+
+`tunnel_restart.sh start` launches cloudflared and returns. Nothing watches it: cloudflared exits,
+the URL answers 530, and it stays 530 until someone runs `start` again. `scripts/tunnel_supervisor.sh`
+is the loop that closes that gap. It starts cloudflared as a direct child — so `wait` gives it the
+real exit status and not a guess — records the pid and the URL in the two files 10.1 names, and when
+the child exits it logs the reason with that status, waits `EC8A_RESTART_DELAY`, and starts a new
+tunnel. The hostname changes, because it is still a quick tunnel.
+
+Commands, from the repository root:
+
+    scripts/tunnel_supervisor.sh start        # detach the supervisor, wait for the first URL, print supervisor pid, URL, cloudflared pid
+    scripts/tunnel_supervisor.sh status       # supervisor pid, cloudflared pid, URL, origin /health code, last finished incarnation
+    scripts/tunnel_supervisor.sh probe        # GET <url>/health, 24 tries 5 s apart, require 200 and, if EC8A_EXPECT_COMMIT is set, that sha
+    scripts/tunnel_supervisor.sh incarnations # one row per finished incarnation: pid, url, started, exited, exit code, reason
+    scripts/tunnel_supervisor.sh stop         # TERM the supervisor (which TERMs its child), then sweep an orphan
+    scripts/tunnel_supervisor.sh run          # the loop in the foreground: what `start` detaches
+
+Files it writes, all under `$STATE_DIR` — the default `<repo>/reports`, `EC8A_STATE_DIR` on a host,
+all in `.gitignore`:
+
+| file | what it holds |
+|---|---|
+| `tunnel_supervisor.pid` | supervisor pid |
+| `tunnel_supervisor.exit` | the supervisor's own exit status, written when it exits |
+| `tunnel_supervisor.log` | one UTC-stamped line per event |
+| `tunnel_supervisor.stdout.log` | the same lines, as the detached process's stdio |
+| `tunnel_supervisor_incarnations.txt` | tab-separated rows: incarnation, pid, url, started, exited, exit code, reason |
+| `tunnel_supervisor.d/inc-N.log` | cloudflared's own log for incarnation N |
+| `tunnel_supervisor.lock` | the `flock` that keeps a second supervisor out |
+| `tunnel.pid`, `tunnel_url.txt`, `tunnel_url.prev.txt` | the same three files 10.1 describes; a restart rotates the URL into `.prev` |
+
+The order of a cold start matters, because the supervisor does not start the origin. Its first act
+is `GET http://127.0.0.1:$EC8A_ORIGIN_PORT/health`, and anything but 200 exits 1 before a URL
+exists: a tunnel over a dead origin would serve 502 and look up. `EC8A_SERVE_DIR` and `PYTHON` are
+accepted and unused for the same reason.
+
+1. The origin. On a host that is the unit (section 5): `systemctl start ec8achecker`. On this host,
+   the command line `tunnel_restart.sh start` runs for the origin, started alone so the tunnel that
+   comes up is the supervisor's and not the script's:
+
+       cd /home/liskov/work/t538-origin
+       nohup /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress \
+           --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker \
+           --no-expose-tracebacks web.wsgi:application \
+           </dev/null >>/home/liskov/work/repos/naijaocr/reports/tunnel_origin.log 2>&1 &
+       echo $! > /home/liskov/work/repos/naijaocr/reports/tunnel_origin.pid
+       for i in $(seq 1 30); do
+           [ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 \
+               http://127.0.0.1:8140/health)" = 200 ] && break
+           sleep 1
+       done
+
+   The `/health` body names the serving commit; keep that sha for step 3.
+
+2. The supervisor, then its own report of what it started:
+
+       scripts/tunnel_supervisor.sh start
+       scripts/tunnel_supervisor.sh status
+
+   `start` exits 0 once a URL is in the log and prints the supervisor pid, the URL and the
+   cloudflared pid; exit 1 means it never got that far, and the supervisor's last lines are on
+   stderr. A second `start` while one is running exits 1 — "supervisor pid N is already running" —
+   and a `flock` on `tunnel_supervisor.lock` enforces that even if the pid file was lost.
+
+3. The probe, with the sha from step 1, so the check asserts rather than only records:
+
+       EC8A_EXPECT_COMMIT=<sha from the origin's /health> scripts/tunnel_supervisor.sh probe
+
+   Do not read the first `000`s as a failed start: cloudflared prints the hostname before Cloudflare
+   resolves it, and T541's and T549's runs needed 13 attempts (~65 s) on fresh hostnames. The run
+   recorded in `reports/runbook_coldstart_from_text.txt` answered on attempt 1, 22 s after the URL
+   was printed, so the retry window is a ceiling, not a wait every run pays. `probe` leaves the
+   headers and body in `$STATE_DIR/tunnel_probe_head.txt` and `tunnel_probe_body.txt`, and exits 1 on
+   a 200 with the wrong sha — the tunnel up, the origin answering, and a release serving that is not
+   the one you started.
+
+4. `scripts/tunnel_supervisor.sh incarnations` prints the pid/URL/exit-code table for this run; the
+   live incarnation has no row yet and comes from the pid file, so the table never looks one short.
+
+What it does with an exit, in its own terms:
+
+| event | result |
+|---|---|
+| child exits after publishing a URL | restart, with the real status and, when the child logged one, its last signal line |
+| child exits before any URL | restart, reason "exited before publishing a URL", counted as a failed start |
+| child alive but no URL within `EC8A_URL_WAIT` | killed and counted as a failed start |
+| `EC8A_MAX_RESTARTS` (5) restarts used | supervisor exits 1, "restart budget exhausted", no tunnel up |
+| `EC8A_MAX_FAST_FAILS` (3) failed starts in a row | supervisor exits 2, crash loop, no tunnel up |
+| origin not 200 before a restart | no new tunnel; the log names the origin and its code |
+| `stop` | TERM to the child, supervisor exit 0 |
+
+A graceful TERM exits cloudflared with status 0, which alone would read as "nothing happened"; that
+is why the reason string carries the child's own signal line beside the code.
+
+Knobs, all environment, none needed for the default run:
+
+| variable | default | why an operator changes it |
+|---|---|---|
+| `EC8A_ORIGIN_PORT` | `8140` | the origin's port; on a host, the unit's `8000` |
+| `EC8A_STATE_DIR` | `<repo>/reports` | a writable state directory on a host |
+| `PYTHON` | `<repo>/.venv/bin/python` | the interpreter with waitress; unused unless the origin is started by hand |
+| `CLOUDFLARED` | `cloudflared` on `PATH`, else `/tmp/cloudflared` | an installed binary |
+| `EC8A_EXPECT_COMMIT` | unset | the sha `probe` requires; unset records the serving sha instead of asserting it, unlike 10.1's script, which has a default |
+| `EC8A_MAX_RESTARTS` | `5` | how many restarts before it gives up |
+| `EC8A_MAX_FAST_FAILS` | `3` | how many URL-less starts in a row are a crash loop |
+| `EC8A_RESTART_DELAY` | `3` | seconds between incarnations |
+| `EC8A_URL_WAIT` | `60` | seconds an incarnation gets to publish a URL |
+| `EC8A_PROBE_TRIES` | `24` | 5 s apart, so 2 minutes of retries in `probe` |
+| `EC8A_PROBE_WAIT` | `5` | seconds between probe attempts |
+
+The host form, with the paths sections 3 and 4 build and the unit's own port:
+
+    export EC8A_ORIGIN_PORT=8000
+    export EC8A_STATE_DIR=/var/lib/ec8achecker/tunnel
+    export PYTHON=/srv/ec8achecker/venv/bin/python
+    export CLOUDFLARED=/usr/local/bin/cloudflared
+    scripts/tunnel_supervisor.sh start
+    EC8A_EXPECT_COMMIT=$(git -C /srv/ec8achecker/current rev-parse HEAD) \
+        scripts/tunnel_supervisor.sh probe
+
+Exports and per-call variables are separate: each invocation reads the knobs afresh, so a `start`
+with exports in place and a `probe` in another shell needs them again, or a wrapper.
+
+What this still does not do: it is not a unit, nothing starts it at boot, nothing restarts the
+supervisor itself, and the origin is checked but not supervised. Its own death is as quiet as the
+tunnel's used to be. That is the same limit section 12 states, and it is why both this and 10.1
+are run by hand.
+
+Measured, 2026-12-09: this text followed from a cold shell, one command at a time, no command added
+and no knob beyond the table above. Transcript `reports/runbook_coldstart_from_text.txt`, raw log
+`reports/runbook_coldstart_raw.log`. Preconditions: nothing listening on 127.0.0.1:8140 (the port
+refused connections), no cloudflared for it, no supervisor, no pid or URL file; origin tree
+`/home/liskov/work/t538-origin` at
+`edda3d3ee3c845ee00a4414fb71a355417229707`; cloudflared 2026.12.0 (not on `PATH`, taken from
+`/tmp/cloudflared`); waitress 3.0.2 on Python 3.12.3; every step in its own `env -i` shell, so no
+exported knob could carry one step into the next.
+
+    step 1  origin starts                GET 127.0.0.1:8140/health 200, commit edda3d3, no supervisor, no URL
+    step 2  scripts/tunnel_supervisor.sh start
+            supervisor 2513611, cloudflared 2513626
+            https://contain-encourage-savannah-sofa.trycloudflare.com   5 s after start
+    step 3  probe with EC8A_EXPECT_COMMIT=edda3d3
+            attempt 1: 200, commit confirmed
+    step 4  incarnations                 1 row, live, "running, no exit yet"
+    public  GET <url>/health             200, commit edda3d3 (a bare curl, no retry loop)
+    stop    supervisor 2513611 exit 0 after 1 s; cloudflared 2513626 exit 143; URL 530 afterwards
+
+Those pids and that hostname are one run's and will not recur; the shape — origin 200, supervisor pid
+file, URL file, probe 200 with the release's sha, one live incarnation, `stop` at 0 — is what a repeat
+should look like. This is the one proof this file carries for 10.2, and it is a cold start only: the
+restart path is T549's, in `reports/tunnel_supervisor.txt`.
 
 ## 11. Rollback
 

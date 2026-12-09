@@ -1,0 +1,263 @@
+T552: the tunnel supervisor in section 10.2, followed from a cold shell
+=======================================================================
+
+Result
+------
+
+`deploy/HOST_RUNBOOK.md` section 10.2 now carries the supervisor, and following only its text from a
+cold shell — nothing on :8140, no cloudflared for it, no supervisor, no pid or URL file — produced a
+public tunnel that answers `GET /health` 200 with the serving commit `edda3d3ee3c845ee00a4414fb71a355417229707`.
+Every command below that starts or stops something is quoted from section 10.2 as it stands in this
+commit. Two things are not from the text and are not pretending to be: the teardown that made the
+host cold, and a "record" block after each step, which only reads the files the section names and
+makes one `curl`. The raw log of every command and its output, in order, is
+`reports/runbook_coldstart_raw.log`; the transcript quotes it and drops nothing but the banner
+formatting.
+
+Scope
+-----
+
+    measured          2026-12-09T10:34:55Z to 10:36:40Z
+    repo, branch      /home/liskov/work/repos/naijaocr, t552-supervisor-runbook from the T549 tip
+    HEAD              db6102f6679bb2f6385a4398fe577081aaa7cdba (T549 tip; this ticket adds the runbook section)
+    script under test scripts/tunnel_supervisor.sh, 476 lines, sha256
+                      c8a0b943490876644b52168e1659fa6cbd8f0047432a9b7f63855335f6389813
+    origin tree       /home/liskov/work/t538-origin, detached at
+                      edda3d3ee3c845ee00a4414fb71a355417229707
+    interpreter       Python 3.12.3
+    tunnel binary     cloudflared version 2026.12.0 (built 2026-12-03-14:52 UTC)
+    kernel            Linux 6.8.0-147-generic x86_64
+
+No push, no deploy, no systemd unit, no boot start. Nothing outside this repo was changed: the
+origin, the supervisor and cloudflared are three processes under /home/liskov, and the state lives in
+the gitignored `reports/` directory.
+
+How "from its text alone" was checked
+-------------------------------------
+
+Each step below ran in its own fresh shell:
+
+    env -i HOME=/home/liskov PATH=/usr/local/bin:/usr/bin:/bin TERM=dumb LC_ALL=C \
+        bash --noprofile --norc
+
+so no `EC8A_*` knob from an earlier run, no shell function and no exported path could carry a step.
+The commands are the ones in section 10.2, copied out of the file; nothing was added to make them
+work. `cloudflared` is not on `PATH` in this environment, which exercises the script's documented
+fallback to `/tmp/cloudflared`.
+
+Preconditions: making it cold
+-----------------------------
+
+The origin on :8140 was left running by T541/T549, and `reports/tunnel_url.txt` still named the last
+tunnel T549 stopped. Both had to go before the run could claim a cold start; the supervisor's own
+state from T549 was moved to /home/liskov/.hermes/cache/scratch/t552_prefix_state so the tables
+below are this run only. This teardown is preparation, not part of the text.
+
+    $ ps -o pid=,args= -p 2456665
+    2456665 /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+    $ kill -TERM 2456665
+    $ ps -p 2456665 -o pid=,cmd=
+    pid 2456665 gone
+    $ rm -f reports/tunnel.pid reports/tunnel_url.txt reports/tunnel_url.prev.txt \
+            reports/tunnel_supervisor.pid reports/tunnel_supervisor.exit
+
+
+Step 0: the host is cold (preparation, not from the text)
+---------------------------------------------------------
+
+    cloudflared for :8140:
+    tunnel_supervisor.sh processes:
+    state files:
+    ls: cannot access 'reports/tunnel.pid': No such file or directory
+    ls: cannot access 'reports/tunnel_url.txt': No such file or directory
+    ls: cannot access 'reports/tunnel_supervisor.pid': No such file or directory
+    origin:
+    curl: (7) Failed to connect to 127.0.0.1 port 8140 after 0 ms: Couldn't connect to server
+    GET http://127.0.0.1:8140/health -> 000
+
+`ss -ltn` was not part of the text's cold start either; the refusal above and the absent state files
+are the evidence that the port was empty. Cold in every sense the ticket asks for: no origin, no
+cloudflared, no supervisor, no state.
+
+Step 1: the origin, from the text
+---------------------------------
+
+    2026-12-09T10:35:09Z
+
+    $ cd /home/liskov/work/t538-origin
+    $ nohup /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress \
+          --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker \
+          --no-expose-tracebacks web.wsgi:application \
+          </dev/null >>/home/liskov/work/repos/naijaocr/reports/tunnel_origin.log 2>&1 &
+    $ echo $! > /home/liskov/work/repos/naijaocr/reports/tunnel_origin.pid
+    $ for i in $(seq 1 30); do
+          [ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 \
+              http://127.0.0.1:8140/health)" = 200 ] && break
+          sleep 1
+      done
+    curl: (7) Failed to connect to 127.0.0.1 port 8140 after 0 ms: Couldn't connect to server
+    exit 0
+
+That single refusal is the loop's first pass, at the moment the process had not yet bound; the
+second pass got 200 and broke. The loop is the text's, not something added afterwards.
+
+Record after step 1 — `GET /health` 200 on loopback, no tunnel yet:
+
+    GET http://127.0.0.1:8140/health -> 200
+    body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+    serving commit: edda3d3ee3c845ee00a4414fb71a355417229707
+    supervisor pid: none
+    cloudflared pid: none
+    tunnel url: none
+
+Step 2: the supervisor, then its own report
+-------------------------------------------
+
+    2026-12-09T10:35:18Z
+
+    $ scripts/tunnel_supervisor.sh start
+    2026-12-09T10:35:18Z supervisor pid 2513611 recorded in reports/tunnel_supervisor.pid
+    2026-12-09T10:35:23Z tunnel url https://contain-encourage-savannah-sofa.trycloudflare.com recorded in reports/tunnel_url.txt
+    2026-12-09T10:35:23Z cloudflared pid 2513626 recorded in reports/tunnel.pid
+    exit 0
+
+    $ scripts/tunnel_supervisor.sh status
+    2026-12-09T10:35:23Z supervisor pid 2513611 running
+    2026-12-09T10:35:23Z cloudflared pid 2513626 running
+    2026-12-09T10:35:23Z url    https://contain-encourage-savannah-sofa.trycloudflare.com
+    2026-12-09T10:35:23Z origin 127.0.0.1:8140 http 200
+    exit 0
+
+Five seconds from `start` to a published URL. `cloudflared` is not on `PATH` in this shell, so the
+script's documented fallback picked `/tmp/cloudflared`.
+
+Record after step 2:
+
+    GET http://127.0.0.1:8140/health -> 200
+    body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+    serving commit: edda3d3ee3c845ee00a4414fb71a355417229707
+    supervisor pid: 2513611
+    cloudflared pid: 2513626
+    tunnel url: https://contain-encourage-savannah-sofa.trycloudflare.com
+
+Step 3: the probe, asserting the sha
+------------------------------------
+
+    2026-12-09T10:35:45Z
+
+    $ EC8A_EXPECT_COMMIT=edda3d3ee3c845ee00a4414fb71a355417229707 scripts/tunnel_supervisor.sh probe
+    2026-12-09T10:35:45Z attempt 1: HTTP 200 from https://contain-encourage-savannah-sofa.trycloudflare.com/health
+    2026-12-09T10:35:45Z body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+    2026-12-09T10:35:45Z commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+    exit 0
+
+First attempt, 22 s after the URL was printed — no DNS warm-up this time. T541 and T549 needed 13
+attempts (~65 s) on their hostnames, which is why the retry window exists; it is a ceiling, not a
+wait this run paid. That difference is recorded rather than smoothed over, and the runbook says both
+things.
+
+The public path, checked without the probe's retry loop
+-------------------------------------------------------
+
+    2026-12-09T10:36:00Z
+
+    $ url=$(cat reports/tunnel_url.txt)
+    $ curl -sS --max-time 20 -o /home/liskov/.hermes/cache/scratch/t552_pub.json -w '%{http_code}' "$url/health"
+    200
+    body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+    serving commit: edda3d3ee3c845ee00a4414fb71a355417229707
+
+and the two pids are the processes that were named, not look-alikes:
+
+    supervisor cmdline: bash /home/liskov/work/repos/naijaocr/scripts/tunnel_supervisor.sh run
+    cloudflared cmdline: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2 --loglevel info
+
+Step 4: incarnations
+--------------------
+
+    2026-12-09T10:36:01Z
+
+    $ scripts/tunnel_supervisor.sh incarnations
+    incarnation pid      url                                                   started (UTC)         exited (UTC)          code reason
+    1 (live)    2513626  https://contain-encourage-savannah-sofa.trycloudflare.com running               -                     -    running, no exit yet
+    exit 0
+
+One live incarnation, exactly as the text says a fresh start looks: no finished row, and the live
+one drawn from the pid file so the table is not one short.
+
+Record after step 4 — one second after that row, on the same live incarnation, so no second request
+was made:
+
+    GET https://contain-encourage-savannah-sofa.trycloudflare.com/health -> 200
+    serving commit: edda3d3ee3c845ee00a4414fb71a355417229707
+    supervisor pid: 2513611
+    cloudflared pid: 2513626
+    tunnel url: https://contain-encourage-savannah-sofa.trycloudflare.com
+
+The 200 and the commit are the request quoted above at 10:36:00; the pids and the URL are the ones
+`incarnations` printed at 10:36:01 and the ones `status` still names at 10:36:40. Row and probe
+describe one tunnel, not two.
+
+Cleanup: the text's stop
+------------------------
+
+    2026-12-09T10:36:38Z, run so the host is left without a public tunnel, as T549 left it
+
+    $ scripts/tunnel_supervisor.sh stop
+    2026-12-09T10:36:39Z TERM to supervisor pid 2513611
+    2026-12-09T10:36:40Z supervisor pid 2513611 gone after 1s, exit status 0
+    $ scripts/tunnel_supervisor.sh status
+    2026-12-09T10:36:40Z supervisor pid none not running (last exit 0)
+    2026-12-09T10:36:40Z cloudflared pid none not running
+    2026-12-09T10:36:40Z url    https://contain-encourage-savannah-sofa.trycloudflare.com
+    2026-12-09T10:36:40Z origin 127.0.0.1:8140 http 200
+    2026-12-09T10:36:40Z last   1  2513626  https://contain-encourage-savannah-sofa.trycloudflare.com  2026-12-09T10:35:18Z  2026-12-09T10:36:39Z  143  terminated by signal 15; cloudflared log: 2026-12-09T10:36:39Z INF Initiating graceful shutdown due to signal terminated ...
+
+    $ cat reports/tunnel_supervisor.exit
+    0
+
+The `last` line above is tab-separated in the raw log; it is shown with spaces between fields here.
+
+The URL file still names the tunnel that was up, and that URL answers 530 now: the quick tunnel dies
+with its process, which is the whole reason 10.2 exists. The origin is still up, as T541 left it.
+
+    2026-12-09T10:38:32Z
+
+    $ url=$(cat reports/tunnel_url.txt)
+    $ curl -sS -o /dev/null -w '%{http_code}\n' --max-time 20 "$url/health"
+    530
+    $ curl -sS -o /dev/null -w '%{http_code}\n' --max-time 5 http://127.0.0.1:8140/health
+    200
+
+What the text had to carry, and what it did not
+-----------------------------------------------
+
+Four things the cold start needed that 10.1 alone does not give:
+
+- The origin first. The supervisor refuses to publish a tunnel over an origin that is not answering
+  200, and it does not start one. Section 10.2 therefore carries the waitress line for this host and
+  names the unit for a real one. Without that step the run stops at the supervisor with exit 1.
+- The sha, passed at probe time. `EC8A_EXPECT_COMMIT` has no default in the supervisor — unlike
+  10.1's script — so an unadorned `probe` records the serving sha instead of asserting it. The text
+  says to take it from step 1's body, which is where it is.
+- The knobs are per invocation. Each call reads the environment afresh, so `start`, `status` and
+  `probe` in three separate shells each need what they need; the text says so rather than leaving it
+  to be discovered.
+- One of the two scripts, not both. Both write `tunnel.pid` and `tunnel_url.txt`, and a cloudflared
+  started by `tunnel_restart.sh` is in the supervisor's way, so 10.2 says to start the origin alone.
+
+None of the four needed a command that is not in section 10.2 as committed, and none needed a knob
+beyond the section's table. That is the claim: the text is sufficient, on this host, for this run.
+
+Limits of this record
+---------------------
+
+- One host, one run, one release (`edda3d3`), one cloudflared version. A second run would produce a
+  different pid and URL by construction; nothing here is a claim about restart behaviour, which T549
+  measured and `reports/tunnel_supervisor.txt` records.
+- The host form in section 10.2 was not run: `/srv/ec8achecker` does not exist on this machine and
+  section 4's install is not part of this ticket. Every path in it is the one sections 3 and 4 build.
+- The supervisor's own death is still unsupervised, no unit was written, nothing was enabled at boot,
+  nothing was pushed and nothing was deployed.
+- The origin process is a hand-started waitress, not the unit, so this proves the tunnel supervisor's
+  text, not the unit's.

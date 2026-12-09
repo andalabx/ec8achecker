@@ -1,0 +1,147 @@
+
+===== preconditions: cold | 2026-12-09T10:34:55Z =====
+    echo 'cloudflared for :8140:'
+    ps -eo pid=,comm=,args= | awk '$2 == "cloudflared" && /127\.0\.0\.1:8140/ {print}'
+    echo 'tunnel_supervisor.sh processes:'
+    ps -eo pid=,comm=,args= | awk '$2 == "bash" && /scripts\/tunnel_supervisor\.sh run$/ {print}'
+    echo 'state files:'
+    ls -l reports/tunnel.pid reports/tunnel_url.txt reports/tunnel_supervisor.pid 2>&1
+    echo 'origin:'
+    curl -sS -o /dev/null -w 'GET http://127.0.0.1:8140/health -> %{http_code}\n' --max-time 5 http://127.0.0.1:8140/health 2>&1
+    true
+----- output -----
+cloudflared for :8140:
+tunnel_supervisor.sh processes:
+state files:
+ls: cannot access 'reports/tunnel.pid': No such file or directory
+ls: cannot access 'reports/tunnel_url.txt': No such file or directory
+ls: cannot access 'reports/tunnel_supervisor.pid': No such file or directory
+origin:
+curl: (7) Failed to connect to 127.0.0.1 port 8140 after 0 ms: Couldn't connect to server
+GET http://127.0.0.1:8140/health -> 000
+----- exit 0 -----
+
+===== step 1: the origin, from the text | 2026-12-09T10:35:09Z =====
+    cd /home/liskov/work/t538-origin
+    nohup /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress \
+        --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker \
+        --no-expose-tracebacks web.wsgi:application \
+        </dev/null >>/home/liskov/work/repos/naijaocr/reports/tunnel_origin.log 2>&1 &
+    echo $! > /home/liskov/work/repos/naijaocr/reports/tunnel_origin.pid
+    for i in $(seq 1 30); do
+        [ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 \
+            http://127.0.0.1:8140/health)" = 200 ] && break
+        sleep 1
+    done
+----- output -----
+curl: (7) Failed to connect to 127.0.0.1 port 8140 after 0 ms: Couldn't connect to server
+----- exit 0 -----
+
+===== record after step 1 | 2026-12-09T10:35:10Z =====
+    code=$(curl -sS --max-time 20 -o /home/liskov/.hermes/cache/scratch/t552_body.txt \
+        -w '%{http_code}' http://127.0.0.1:8140/health 2>/dev/null)
+    printf 'GET http://127.0.0.1:8140/health -> %s\n' "$code"
+    printf 'body: %s\n' "$(cat /home/liskov/.hermes/cache/scratch/t552_body.txt 2>/dev/null)"
+    printf 'serving commit: %s\n' "$(sed -n 's/.*"commit": "\([0-9a-f]*\)".*/\1/p' \
+        /home/liskov/.hermes/cache/scratch/t552_body.txt 2>/dev/null)"
+    printf 'supervisor pid: %s\n' "$(cat reports/tunnel_supervisor.pid 2>/dev/null || echo none)"
+    printf 'cloudflared pid: %s\n' "$(cat reports/tunnel.pid 2>/dev/null || echo none)"
+    printf 'tunnel url: %s\n' "$(cat reports/tunnel_url.txt 2>/dev/null || echo none)"
+    true
+----- output -----
+GET http://127.0.0.1:8140/health -> 200
+body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+serving commit: edda3d3ee3c845ee00a4414fb71a355417229707
+supervisor pid: none
+cloudflared pid: none
+tunnel url: none
+----- exit 0 -----
+
+===== step 2: supervisor start, then status | 2026-12-09T10:35:18Z =====
+    scripts/tunnel_supervisor.sh start
+    scripts/tunnel_supervisor.sh status
+----- output -----
+2026-12-09T10:35:18Z supervisor pid 2513611 recorded in reports/tunnel_supervisor.pid
+2026-12-09T10:35:23Z tunnel url https://contain-encourage-savannah-sofa.trycloudflare.com recorded in reports/tunnel_url.txt
+2026-12-09T10:35:23Z cloudflared pid 2513626 recorded in reports/tunnel.pid
+2026-12-09T10:35:23Z supervisor pid 2513611 running
+2026-12-09T10:35:23Z cloudflared pid 2513626 running
+2026-12-09T10:35:23Z url    https://contain-encourage-savannah-sofa.trycloudflare.com
+2026-12-09T10:35:23Z origin 127.0.0.1:8140 http 200
+----- exit 0 -----
+
+===== record after step 2 | 2026-12-09T10:35:45Z =====
+    code=$(curl -sS --max-time 20 -o /home/liskov/.hermes/cache/scratch/t552_body.txt \
+        -w '%{http_code}' http://127.0.0.1:8140/health 2>/dev/null)
+    printf 'GET http://127.0.0.1:8140/health -> %s\n' "$code"
+    printf 'body: %s\n' "$(cat /home/liskov/.hermes/cache/scratch/t552_body.txt 2>/dev/null)"
+    printf 'serving commit: %s\n' "$(sed -n 's/.*"commit": "\([0-9a-f]*\)".*/\1/p' \
+        /home/liskov/.hermes/cache/scratch/t552_body.txt 2>/dev/null)"
+    printf 'supervisor pid: %s\n' "$(cat reports/tunnel_supervisor.pid 2>/dev/null || echo none)"
+    printf 'cloudflared pid: %s\n' "$(cat reports/tunnel.pid 2>/dev/null || echo none)"
+    printf 'tunnel url: %s\n' "$(cat reports/tunnel_url.txt 2>/dev/null || echo none)"
+    true
+----- output -----
+GET http://127.0.0.1:8140/health -> 200
+body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+serving commit: edda3d3ee3c845ee00a4414fb71a355417229707
+supervisor pid: 2513611
+cloudflared pid: 2513626
+tunnel url: https://contain-encourage-savannah-sofa.trycloudflare.com
+----- exit 0 -----
+
+===== step 3: probe with the serving sha | 2026-12-09T10:35:45Z =====
+    EC8A_EXPECT_COMMIT=edda3d3ee3c845ee00a4414fb71a355417229707 scripts/tunnel_supervisor.sh probe
+----- output -----
+2026-12-09T10:35:45Z attempt 1: HTTP 200 from https://contain-encourage-savannah-sofa.trycloudflare.com/health
+2026-12-09T10:35:45Z body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T10:35:45Z commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+----- exit 0 -----
+
+===== record after step 3: the public path | 2026-12-09T10:36:00Z =====
+    url=$(cat reports/tunnel_url.txt)
+    printf 'supervisor pid: %s\n' "$(cat reports/tunnel_supervisor.pid)"
+    printf 'cloudflared pid: %s\n' "$(cat reports/tunnel.pid)"
+    printf 'tunnel url: %s\n' "$url"
+    printf 'supervisor cmdline: %s\n' "$(tr '\0' ' ' < "/proc/$(cat reports/tunnel_supervisor.pid)/cmdline")"
+    printf 'cloudflared cmdline: %s\n' "$(tr '\0' ' ' < "/proc/$(cat reports/tunnel.pid)/cmdline")"
+    code=$(curl -sS --max-time 20 -o /home/liskov/.hermes/cache/scratch/t552_pub.json \
+        -w '%{http_code}' "$url/health")
+    printf 'GET %s/health -> %s\n' "$url" "$code"
+    printf 'body: %s\n' "$(cat /home/liskov/.hermes/cache/scratch/t552_pub.json)"
+    printf 'serving commit: %s\n' "$(sed -n 's/.*"commit": "\([0-9a-f]*\)".*/\1/p' \
+        /home/liskov/.hermes/cache/scratch/t552_pub.json)"
+    true
+----- output -----
+supervisor pid: 2513611
+cloudflared pid: 2513626
+tunnel url: https://contain-encourage-savannah-sofa.trycloudflare.com
+supervisor cmdline: bash /home/liskov/work/repos/naijaocr/scripts/tunnel_supervisor.sh run
+cloudflared cmdline: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2 --loglevel info
+GET https://contain-encourage-savannah-sofa.trycloudflare.com/health -> 200
+body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+serving commit: edda3d3ee3c845ee00a4414fb71a355417229707
+----- exit 0 -----
+
+===== step 4: incarnations | 2026-12-09T10:36:01Z =====
+    scripts/tunnel_supervisor.sh incarnations
+----- output -----
+incarnation pid      url                                                   started (UTC)         exited (UTC)          code reason
+1 (live)    2513626  https://contain-encourage-savannah-sofa.trycloudflare.com running               -                     -    running, no exit yet
+----- exit 0 -----
+
+===== cleanup: stop the supervisor | 2026-12-09T10:36:38Z =====
+    scripts/tunnel_supervisor.sh stop
+    scripts/tunnel_supervisor.sh status
+    printf 'supervisor exit status: %s\n' "$(cat reports/tunnel_supervisor.exit)"
+    true
+----- output -----
+2026-12-09T10:36:39Z TERM to supervisor pid 2513611
+2026-12-09T10:36:40Z supervisor pid 2513611 gone after 1s, exit status 0
+2026-12-09T10:36:40Z supervisor pid none not running (last exit 0)
+2026-12-09T10:36:40Z cloudflared pid none not running
+2026-12-09T10:36:40Z url    https://contain-encourage-savannah-sofa.trycloudflare.com
+2026-12-09T10:36:40Z origin 127.0.0.1:8140 http 200
+2026-12-09T10:36:40Z last   1	2513626	https://contain-encourage-savannah-sofa.trycloudflare.com	2026-12-09T10:35:18Z	2026-12-09T10:36:39Z	143	terminated by signal 15; cloudflared log: 2026-12-09T10:36:39Z INF Initiating graceful shutdown due to signal terminated ...
+supervisor exit status: 0
+----- exit 0 -----
