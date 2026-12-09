@@ -1,0 +1,346 @@
+T549: a supervisor for the public tunnel, and two recoveries proved by killing it twice
+========================================================================================
+
+Result
+------
+
+`scripts/tunnel_supervisor.sh` starts cloudflared in front of the :8140 origin, writes the pid to
+`reports/tunnel.pid` and the URL to `reports/tunnel_url.txt`, and waits on its child. When the
+child exits the supervisor logs the reason with the exit code it actually saw, waits 3 s and
+starts a new tunnel, up to `EC8A_MAX_RESTARTS` (default 5) restarts; past that it exits 1 with
+"restart budget exhausted" in the log, and if cloudflared dies before publishing a URL twice in a
+row it exits 2 as a crash loop. On this host I started it once from no tunnel, killed the
+cloudflared pid with SIGKILL, got a new pid and a new URL and `GET /health` 200 with the serving
+commit, killed the second cloudflared with SIGTERM, and got a third tunnel whose `/health` also
+answered 200 with the same commit. Every pid, URL and exit code is in the tables below and in one
+raw log, `reports/tunnel_supervisor_raw.log` (420 lines, quoted here without edits except the
+removal of `\r` that curl writes into header dumps).
+
+Scope
+-----
+
+    repo                 /home/liskov/work/repos/naijaocr
+    branch, HEAD         t541-tunnel-runbook, 81f8aeb1bac72369a8445f71a533895fc21b0f53
+                         (the T547 tip; T549's own commit is on t549-tunnel-supervisor)
+    script under test    scripts/tunnel_supervisor.sh, 476 lines, sha256
+                         c8a0b943490876644b52168e1659fa6cbd8f0047432a9b7f63855335f6389813
+    origin tree served   /home/liskov/work/t538-origin, detached at
+                         edda3d3ee3c845ee00a4414fb71a355417229707
+    origin process       waitress 3.0.2 on Python 3.12.3, pid 2456665, 127.0.0.1:8140
+                         (started by T541; the supervisor checks it and does not own it)
+    tunnel binary        /tmp/cloudflared, cloudflared 2026.12.0 (built 2026-12-03)
+    state directory      reports/ (the script's default for this repo)
+    measured             2026-12-09T10:17:18Z to 10:21:51Z
+
+No Cloudflare account, no named tunnel, no DNS record, no Tailscale. Nothing was installed,
+nothing was enabled at boot, no systemd unit was written or touched, and nothing was pushed.
+
+What the supervisor does with an exit
+-------------------------------------
+
+The child is a direct child of the supervisor process, so `wait` returns the real status rather
+than a guess. Four outcomes are distinguished in the log and in the incarnation table:
+
+    child exits, a URL was published     restart, reason from the exit status
+    child exits before any URL           restart, reason "exited before publishing a URL"
+    child hangs without a URL            killed after EC8A_URL_WAIT, counted as a failed start
+    N consecutive failed starts          exit 2, "consecutive incarnations failed before
+                                         publishing a URL" (N = EC8A_MAX_FAST_FAILS, default 3)
+
+A single `flock` on `reports/tunnel_supervisor.lock` keeps a second supervisor from adopting or
+fighting the first one's child, and the child is started with the lock descriptor closed, so an
+orphaned cloudflared cannot hold the lock after the supervisor dies. Restarts rotate
+`tunnel_url.txt` into `tunnel_url.prev.txt`, so the URL file always names the tunnel that is up.
+
+Every event also lands in `reports/tunnel_supervisor_incarnations.txt`, one tab-separated row per
+finished incarnation: incarnation, pid, url, started, exited, exit code, reason. `incarnations`
+prints it as a table and adds the live row from the pid file.
+
+Preconditions
+-------------
+
+The origin from T541 was still up; no cloudflared was running for :8140 and no supervisor existed:
+
+    $ ps -eo pid,cmd | grep cloudflared | grep -v grep | grep 8140
+    none for 8140
+
+    $ ss -ltn | grep ':8140'
+    LISTEN 0      1024   127.0.0.1:8140   0.0.0.0:*
+
+    $ curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8140/health
+    200
+
+    $ scripts/tunnel_restart.sh state
+    url    none
+    pid    none
+    origin 127.0.0.1:8140 http 200
+
+Transcript 1: start, and the first tunnel's /health
+---------------------------------------------------
+
+2026-12-09T10:17:18Z to 10:18:24Z.
+
+    $ scripts/tunnel_supervisor.sh start
+    supervisor pid 2489516 recorded in reports/tunnel_supervisor.pid
+    tunnel url https://endif-geology-photographer-tons.trycloudflare.com recorded in reports/tunnel_url.txt
+    cloudflared pid 2489531 recorded in reports/tunnel.pid
+    exit=0
+
+    $ cat reports/tunnel.pid          $ cat reports/tunnel_url.txt
+    2489531                           https://endif-geology-photographer-tons.trycloudflare.com
+
+    $ tr '\0' ' ' < /proc/2489531/cmdline
+    /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2 --loglevel info
+
+The single-instance guard, on the same live supervisor:
+
+    $ scripts/tunnel_supervisor.sh start
+    error: supervisor pid 2489516 is already running; run 'status' or 'stop' first
+    exit=1
+
+    $ scripts/tunnel_supervisor.sh status
+    supervisor pid 2489516 running
+    cloudflared pid 2489531 running
+    url    https://endif-geology-photographer-tons.trycloudflare.com
+    origin 127.0.0.1:8140 http 200
+
+`probe` asserts 200 and the expected sha, not the status alone:
+
+    $ scripts/tunnel_supervisor.sh probe
+    attempt 1 ... attempt 12: HTTP 000 from https://endif-geology-photographer-tons.trycloudflare.com/health, retrying in 5s
+    attempt 13: HTTP 200 from https://endif-geology-photographer-tons.trycloudflare.com/health
+    body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536,
+           "max_upload_bytes": 20971520, "status": "ok"}
+    commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+    exit=0
+
+The twelve 000s are the quick tunnel's DNS warm-up, exactly as T541 recorded it: cloudflared
+prints the hostname before Cloudflare answers for it, so a 200 arrives about 60 s after the URL.
+Headers from that probe, saved by the script:
+
+    HTTP/2 200
+    date: Wed, 09 Dec 2026 10:18:24 GMT
+    content-type: application/json
+    content-length: 132
+    cf-ray: a6734400ed0fedee-LHR
+    cf-cache-status: DYNAMIC
+    server: cloudflare
+
+Transcript 2: kill the cloudflared pid, the first recovery
+----------------------------------------------------------
+
+2026-12-09T10:18:36Z to 10:19:44Z. SIGKILL, so the supervisor cannot be told anything by the
+child: it has to see the exit itself.
+
+    $ kill -KILL 2489531
+    exit=0
+    $ ps -p 2489531 -o pid=,cmd=
+    pid 2489531 gone
+
+The URL that was published by pid 2489531 dies with it:
+
+    $ curl -sS -o /dev/null -w '%{http_code}' --max-time 20 https://endif-geology-photographer-tons.trycloudflare.com/health
+    530
+
+2 s later the supervisor has started a replacement; 3 s after that it has published a URL:
+
+    new cloudflared pid 2491220 after 2s (was 2489531)
+    new url https://jumping-rings-cornwall-endangered.trycloudflare.com after 5s
+
+    $ tr '\0' ' ' < /proc/2491220/cmdline
+    /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2 --loglevel info
+
+    $ scripts/tunnel_supervisor.sh status
+    supervisor pid 2489516 running
+    cloudflared pid 2491220 running
+    url    https://jumping-rings-cornwall-endangered.trycloudflare.com
+    origin 127.0.0.1:8140 http 200
+    last   1  2489531  https://endif-geology-photographer-tons.trycloudflare.com  2026-12-09T10:17:19Z  2026-12-09T10:18:36Z  137  terminated by signal 9
+
+and the new URL answers:
+
+    $ scripts/tunnel_supervisor.sh probe
+    attempt 13: HTTP 200 from https://jumping-rings-cornwall-endangered.trycloudflare.com/health
+    body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", ...}
+    commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+    exit=0
+
+The supervisor's own record of the same event, from `reports/tunnel_supervisor.log`:
+
+    2026-12-09T10:18:36Z incarnation 1: pid 2489531 terminated by signal 9 (exit code 137) after publishing https://endif-geology-photographer-tons.trycloudflare.com
+    2026-12-09T10:18:36Z restart 1 of 5 in 3s, because pid 2489531 terminated by signal 9; origin 127.0.0.1:8140 http 200
+
+Transcript 3: kill again, the second recovery
+---------------------------------------------
+
+2026-12-09T10:19:47Z to 10:20:57Z. SIGTERM this time, which cloudflared handles gracefully.
+
+    $ kill -TERM 2491220
+    exit=0
+    $ ps -p 2491220 -o pid=,cmd=
+    pid 2491220 gone
+    $ curl -sS -o /dev/null -w '%{http_code}' --max-time 20 https://jumping-rings-cornwall-endangered.trycloudflare.com/health
+    530
+
+    new cloudflared pid 2492003 after 3s (was 2491220)
+    new url https://adjust-function-retained-jan.trycloudflare.com after 6s
+
+    $ scripts/tunnel_supervisor.sh status
+    supervisor pid 2489516 running
+    cloudflared pid 2492003 running
+    url    https://adjust-function-retained-jan.trycloudflare.com
+    origin 127.0.0.1:8140 http 200
+    last   2  2491220  https://jumping-rings-cornwall-endangered.trycloudflare.com  2026-12-09T10:18:39Z  2026-12-09T10:19:47Z  0  exited with status 0; cloudflared log: 2026-12-09T10:19:47Z INF Initiating graceful shutdown due to signal terminated ...
+
+    $ scripts/tunnel_supervisor.sh probe
+    attempt 13: HTTP 200 from https://adjust-function-retained-jan.trycloudflare.com/health
+    body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", ...}
+    commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+    exit=0
+
+That incarnation's exit code is 0, not 143, because cloudflared traps TERM and exits cleanly; a
+status alone would read as "nothing happened". That is why the reason carries the child's own
+last signal line, which is what makes the log say what actually occurred:
+
+    2026-12-09T10:19:47Z incarnation 2: pid 2491220 exited with status 0; cloudflared log: 2026-12-09T10:19:47Z INF Initiating graceful shutdown due to signal terminated ... (exit code 0) after publishing https://jumping-rings-cornwall-endangered.trycloudflare.com
+    2026-12-09T10:19:47Z restart 2 of 5 in 3s, because pid 2491220 exited with status 0; cloudflared log: 2026-12-09T10:19:47Z INF Initiating graceful shutdown ...
+
+The three incarnations
+----------------------
+
+    incarnation  pid      public url                                             /health
+    1            2489531  https://endif-geology-photographer-tons.trycloudflare.com   200, edda3d3 at 10:18:24
+                          killed SIGKILL at 10:18:36: exit 137, old URL 530
+    2            2491220  https://jumping-rings-cornwall-endangered.trycloudflare.com  200, edda3d3 at 10:19:44
+                          killed SIGTERM at 10:19:47: exit 0 (graceful), old URL 530
+    3            2492003  https://adjust-function-retained-jan.trycloudflare.com       200, edda3d3 at 10:20:57
+                          stopped with the supervisor at 10:21:03: exit 143
+
+    one supervisor pid 2489516 for all three: yes
+    every pid differs from the one before: yes
+    every url differs from the one before: yes
+    same serving commit behind all three: edda3d3ee3c845ee00a4414fb71a355417229707
+
+The table `incarnations` prints while the third was still up, and the third row's exit after the
+stop (the row is written when an incarnation ends):
+
+    $ scripts/tunnel_supervisor.sh incarnations
+    incarnation pid      url                                                   started (UTC)         exited (UTC)          code reason
+    1           2489531  https://endif-geology-photographer-tons.trycloudflare.com 2026-12-09T10:17:19Z  2026-12-09T10:18:36Z  137  terminated by signal 9
+    2           2491220  https://jumping-rings-cornwall-endangered.trycloudflare.com 2026-12-09T10:18:39Z  2026-12-09T10:19:47Z  0    exited with status 0; cloudflared log: 2026-12-09T10:19:47Z INF Initiating graceful shutdown due to signal terminated ...
+    3 (live)    2492003  https://adjust-function-retained-jan.trycloudflare.com running               -                     -    running, no exit yet
+
+Stop
+----
+
+    $ scripts/tunnel_supervisor.sh stop
+    TERM to supervisor pid 2489516
+    supervisor pid 2489516 gone after 1s, exit status 0
+    exit=0
+
+    $ scripts/tunnel_supervisor.sh status
+    supervisor pid none not running (last exit 0)
+    cloudflared pid none not running
+    url    https://adjust-function-retained-jan.trycloudflare.com
+    origin 127.0.0.1:8140 http 200
+    last   3  2492003  https://adjust-function-retained-jan.trycloudflare.com  2026-12-09T10:19:50Z  2026-12-09T10:21:03Z  143  terminated by signal 15; cloudflared log: 2026-12-09T10:21:03Z INF Initiating graceful shutdown due to signal terminated ...
+
+    $ ps -eo pid,cmd | grep cloudflared | grep -v grep | grep 8140
+    no cloudflared for 8140
+
+    $ curl -sS -o /dev/null -w '%{http_code}' --max-time 20 https://adjust-function-retained-jan.trycloudflare.com/health
+    530
+
+    $ cat reports/tunnel_supervisor.exit
+    0
+
+The supervisor stopped its child on the way out (exit 143 is the child's TERM, not a leak), left
+the origin alone, and recorded its own status where `status` can read it. Third incarnation's exit
+code 143 versus the second's 0 is the same signal seen from two sides: TERM while `wait` is
+blocked returned 143, TERM that cloudflared handled first returned 0. Both are recorded as
+measured, and neither is treated as a restart failure.
+
+Red paths
+---------
+
+Three ways this could quietly lie, each run against the real script:
+
+1. Restart budget exhausted. `EC8A_MAX_RESTARTS=1`, two kills, in a scratch state dir:
+
+       incarnation 1: pid 2493286 url https://lance-catch-seekers-affiliates.trycloudflare.com
+       incarnation 2: pid 2493581 url https://pipes-downloaded-pages-horses.trycloudflare.com
+       2026-12-09T10:21:44Z giving up: restart budget exhausted (EC8A_MAX_RESTARTS=1, 1 restarts used); exits 1, no tunnel is up
+       $ cat tunnel_supervisor.exit
+       1
+       $ ps ... grep 8140
+       no cloudflared for 8140
+
+   Two incarnations, not two hundred, and no tunnel claimed to be up.
+
+2. Crash loop. `CLOUDFLARED=/bin/false` so every start dies before a URL, `EC8A_MAX_FAST_FAILS=2`:
+
+       incarnation 1: pid 2493869 ... exited before publishing a URL, exited with status 1 (exit code 1)
+       incarnation 2: pid 2493984 ... exited before publishing a URL, exited with status 1 (exit code 1)
+       giving up: 2 consecutive incarnations failed before publishing a URL (EC8A_MAX_FAST_FAILS=2); exits 2, no tunnel is up
+       $ cat tunnel_supervisor.exit
+       2
+
+3. No origin. `EC8A_ORIGIN_PORT=8199`, where nothing listens:
+
+       $ scripts/tunnel_supervisor.sh run
+       supervisor pid 2494055 started: 5 restarts allowed, 3s delay, child log dir .../tunnel_supervisor.d
+       error: origin 127.0.0.1:8199 answered http 000, not 200; a tunnel over it would serve 502. Start it with: scripts/tunnel_restart.sh start
+       exit=1
+       $ ls tunnel_url.txt
+       no URL was recorded
+
+   A supervisor that published a URL over a dead origin would be the same quiet death this ticket
+   exists to remove, so it refuses instead.
+
+What changed in the repository
+------------------------------
+
+    scripts/tunnel_supervisor.sh          new, 476 lines: the six modes, the bounded restart loop,
+                                          the incarnation table, the guards, `bash -n` clean
+    reports/tunnel_supervisor.txt         this report
+    reports/tunnel_supervisor_raw.log     the uninterrupted output of every command above and its
+                                          exit code, 420 lines
+    deploy/HOST_RUNBOOK.md                section 10.1 gains a paragraph naming the supervisor and
+                                          what it does and does not restart; section 12's line about
+                                          the unsupervised front is revised to match; amendment
+                                          line in the header
+
+The runtime files the supervisor owns (`tunnel.pid`, `tunnel_url.txt`, `tunnel_url.prev.txt`, the
+log, the table, the pid and exit files, `tunnel_supervisor.d/`) are host state: the first three
+are already in `.gitignore`, and the rest were not committed. No source file changed, nothing was
+installed, nothing was pushed, no systemd unit was touched.
+
+Verified by execution on this host: `bash -n`; a start from no supervisor and no tunnel; the
+single-instance guard refusing a second `start` with exit 1; `GET /health` 200 with commit
+edda3d3 through each of three different quick-tunnel hostnames; SIGKILL of the first child
+recorded as exit 137 and old URL 530, replacement pid and URL in 5 s; SIGTERM of the second
+recorded as exit 0 with cloudflared's own signal line, third pid and URL in 6 s; `stop` leaving no
+cloudflared for :8140 and the supervisor's own exit 0; the restart budget stopping at exactly one
+restart with exit 1; a crash loop stopping at two failed starts with exit 2; the origin guard
+refusing to start with exit 1 and no URL recorded.
+
+Not verified:
+
+- Any restart after a reboot, or supervision of the supervisor: this is a script, not a unit, and
+  no restart policy is installed. If the supervisor itself dies, nothing notices.
+- The origin. It was up throughout and the supervisor only checks it; it does not restart waitress.
+- Long-run behaviour: the run above is ~4.5 minutes and three incarnations. The retry budget is
+  per process lifetime, not per hour, so a supervisor left running restarts indefinitely, 5 at a
+  time, and nothing alerts when it gives up.
+- `/extract` through the supervised tunnel. Only `/health` was requested, which is what the ticket
+  asked for.
+- A stable hostname: every incarnation gets a new `trycloudflare.com` name, so anything that pins
+  the URL (a monitor, a DNS record) still breaks on a restart. That needs a named tunnel and a
+  Cloudflare account, which is an org change.
+- `make check` result for this ticket is in the commit message and in the ticket artifact; the
+  script is shell, and the Python suite does not exercise it. `scripts/verify_change.py` exits 1 on
+  three checks that this change cannot satisfy: `author_ok`/`email_ok` want Anda Usman's name and
+  mailbox (the stale decision liskov-002) and `no_remote` reports the `github` remote that existed
+  before this ticket. The other three checks pass, and no branch for this ticket is on that remote.
+
+Liskov Anda

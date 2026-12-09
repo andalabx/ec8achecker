@@ -37,6 +37,11 @@ the pid and URL file paths and the one cold start measured from no tunnel proces
 one line for what that tunnel does not cover. The transcript is `reports/tunnel_coldstart.txt`.
 Nothing else in this file changed in that ticket.
 
+Amended by T549 (engineering) on branch `t549-tunnel-supervisor`: section 10.1 now names
+`scripts/tunnel_supervisor.sh`, which restarts cloudflared when it exits instead of leaving the URL
+dead until someone runs `start` again, and section 12 stops saying nothing restarts the tunnel. The
+transcript is `reports/tunnel_supervisor.txt`. Nothing else in this file changed in that ticket.
+
 Scope: documents and config only. Nothing was installed beyond the venv T447 built, nothing was
 pushed and nothing was deployed. No host in this fleet has the layout below; the unit is a draft
 that has been parsed, not enabled.
@@ -588,9 +593,17 @@ differ, and the killed URL answered 530, so the second `200` is a new tunnel and
 still up. `stop` refuses to signal a pid unless `/proc/<pid>/cmdline` still contains `cloudflared`,
 so a pid file surviving a reboot cannot take an unrelated process down.
 
-What this does not do: it is not a unit, nothing restarts it after a reboot or a crash, it has no
-`Restart=`, and the hostname changes at every `start`. A hostname that survives needs a named tunnel
-and a Cloudflare account, which is an org change and is not in this runbook.
+What this does not do: it is not a unit, nothing starts it at boot, it has no `Restart=`, and the
+hostname changes at every `start`. A hostname that survives needs a named tunnel and a Cloudflare
+account, which is an org change and is not in this runbook.
+
+A tunnel that dies on its own is T549's problem, and `scripts/tunnel_supervisor.sh` is the answer
+to it: `start` launches it, it writes the same `reports/tunnel.pid` and `reports/tunnel_url.txt`,
+and when cloudflared exits it logs the reason and the exit code and starts a new tunnel, up to
+`EC8A_MAX_RESTARTS` (5) restarts before exiting 1, or 2 if cloudflared never publishes a URL. It is
+still a script and not a unit: nothing restarts *it*, and the supervisor's own death is as quiet as
+the tunnel's used to be. Its modes are `start`, `stop`, `status`, `probe`, `incarnations` and the
+foreground `run`, and its transcript is `reports/tunnel_supervisor.txt`.
 
 ## 11. Rollback
 
@@ -635,8 +648,10 @@ Keep the last two releases and delete older ones by hand; nothing prunes them.
 - Any systemd start, any `systemctl enable`, any restart policy under real load: the unit has been
   parsed and its command line has been run by hand, nothing more.
 - A supervised public front. Section 10.1's quick tunnel terminates TLS at Cloudflare's edge and is
-  the only public path measured here, but it is a script, not a unit: no `Restart=`, no start at
-  boot, and a new hostname at every `start`, so nothing can hold it in a DNS record or a monitor.
+  the only public path measured here, but it is a script, not a unit: `scripts/tunnel_supervisor.sh`
+  now restarts cloudflared when it exits (T549), nothing restarts the supervisor inside it, there is
+  no start at boot, and a new hostname at every `start`, so nothing can hold it in a DNS record or a
+  monitor.
 
 ## 13. Re-running the verification
 

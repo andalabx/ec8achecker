@@ -1,0 +1,420 @@
+
+
+=== T549 stage 1: preconditions, the supervisor's first incarnation, one /health through it ===
+
+$ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-09T10:17:18Z
+exit=0
+
+$ git rev-parse --abbrev-ref HEAD
+t541-tunnel-runbook
+exit=0
+
+$ git rev-parse HEAD
+81f8aeb1bac72369a8445f71a533895fc21b0f53
+exit=0
+
+$ sha256sum scripts/tunnel_supervisor.sh
+c8a0b943490876644b52168e1659fa6cbd8f0047432a9b7f63855335f6389813  scripts/tunnel_supervisor.sh
+exit=0
+cloudflared: cloudflared version 2026.12.0 (built 2026-12-03-14:52 UTC)
+
+$ .venv/bin/python --version
+Python 3.12.3
+exit=0
+
+$ .venv/bin/python -c import importlib.metadata as m; print("waitress", m.version("waitress"))
+waitress 3.0.2
+exit=0
+
+$ scripts/tunnel_restart.sh state
+2026-12-09T10:17:19Z url    none
+2026-12-09T10:17:19Z pid    none
+2026-12-09T10:17:19Z origin 127.0.0.1:8140 http 200
+exit=0
+
+$ scripts/tunnel_restart.sh stop
+2026-12-09T10:17:19Z no pid recorded in /home/liskov/work/repos/naijaocr/reports/tunnel.pid; nothing to stop
+exit=0
+
+$ scripts/tunnel_restart.sh state
+2026-12-09T10:17:19Z url    none
+2026-12-09T10:17:19Z pid    none
+2026-12-09T10:17:19Z origin 127.0.0.1:8140 http 200
+exit=0
+
+$ curl -sS -o /dev/null -w %{http_code} --max-time 5 http://127.0.0.1:8140/health
+200exit=0
+
+no cloudflared may be left for :8140 before the cold start:
+
+$ bash -c ps -eo pid,cmd | grep cloudflared | grep -v grep | grep 8140 || echo 'none for 8140'
+none for 8140
+exit=0
+
+$ bash -c ss -ltn | grep ':8140' || echo 'nothing listening on 8140'
+LISTEN 0      1024                                127.0.0.1:8140       0.0.0.0:*
+exit=0
+
+start the supervisor from no supervisor and no tunnel:
+
+$ scripts/tunnel_supervisor.sh start
+2026-12-09T10:17:19Z supervisor pid 2489516 recorded in reports/tunnel_supervisor.pid
+2026-12-09T10:17:24Z tunnel url https://endif-geology-photographer-tons.trycloudflare.com recorded in reports/tunnel_url.txt
+2026-12-09T10:17:24Z cloudflared pid 2489531 recorded in reports/tunnel.pid
+exit=0
+incarnation 1: pid 2489531 url https://endif-geology-photographer-tons.trycloudflare.com
+
+$ cat reports/tunnel.pid
+2489531
+exit=0
+
+$ cat reports/tunnel_url.txt
+https://endif-geology-photographer-tons.trycloudflare.com
+exit=0
+
+$ bash -c tr '\0' ' ' < /proc/2489531/cmdline; echo
+/tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2 --loglevel info
+exit=0
+
+single-instance guard: a second supervisor must refuse:
+
+$ scripts/tunnel_supervisor.sh start
+2026-12-09T10:17:24Z error: supervisor pid 2489516 is already running; run 'status' or 'stop' first
+exit=1
+
+
+$ scripts/tunnel_supervisor.sh status
+2026-12-09T10:17:24Z supervisor pid 2489516 running
+2026-12-09T10:17:24Z cloudflared pid 2489531 running
+2026-12-09T10:17:24Z url    https://endif-geology-photographer-tons.trycloudflare.com
+2026-12-09T10:17:24Z origin 127.0.0.1:8140 http 200
+exit=0
+
+GET /health through incarnation 1:
+
+$ scripts/tunnel_supervisor.sh probe
+2026-12-09T10:17:24Z attempt 1: HTTP 000 from https://endif-geology-photographer-tons.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:17:29Z attempt 2: HTTP 000 from https://endif-geology-photographer-tons.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:17:34Z attempt 3: HTTP 000 from https://endif-geology-photographer-tons.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:17:39Z attempt 4: HTTP 000 from https://endif-geology-photographer-tons.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:17:44Z attempt 5: HTTP 000 from https://endif-geology-photographer-tons.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:17:49Z attempt 6: HTTP 000 from https://endif-geology-photographer-tons.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:17:54Z attempt 7: HTTP 000 from https://endif-geology-photographer-tons.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:17:59Z attempt 8: HTTP 000 from https://endif-geology-photographer-tons.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:18:04Z attempt 9: HTTP 000 from https://endif-geology-photographer-tons.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:18:09Z attempt 10: HTTP 000 from https://endif-geology-photographer-tons.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:18:14Z attempt 11: HTTP 000 from https://endif-geology-photographer-tons.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:18:19Z attempt 12: HTTP 000 from https://endif-geology-photographer-tons.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:18:24Z attempt 13: HTTP 200 from https://endif-geology-photographer-tons.trycloudflare.com/health
+2026-12-09T10:18:24Z body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T10:18:24Z commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+exit=0
+
+$ cat reports/tunnel_probe_head.txt
+HTTP/2 200
+date: Wed, 09 Dec 2026 10:18:24 GMT
+content-type: application/json
+content-length: 132
+cf-ray: a6734400ed0fedee-LHR
+cf-cache-status: DYNAMIC
+server: cloudflare
+x-robots-tag: none
+x-robots-tag: none
+
+exit=0
+
+
+=== T549 stage 2: kill incarnation 1 with SIGKILL, the supervisor's first recovery ===
+incarnation 1 was pid 2489531 at https://endif-geology-photographer-tons.trycloudflare.com
+
+$ kill -KILL 2489531
+exit=0
+
+$ bash -c ps -p 2489531 -o pid=,cmd= || echo 'pid 2489531 gone'
+pid 2489531 gone
+exit=0
+the dead URL now:
+
+$ curl -sS -o /dev/null -w %{http_code} --max-time 20 https://endif-geology-photographer-tons.trycloudflare.com/health
+530exit=0
+
+new cloudflared pid 2491220 after 2s (was 2489531)
+new url https://jumping-rings-cornwall-endangered.trycloudflare.com after 5s
+incarnation 2: pid 2491220 url https://jumping-rings-cornwall-endangered.trycloudflare.com
+
+$ bash -c tr '\0' ' ' < /proc/2491220/cmdline; echo
+/tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2 --loglevel info
+exit=0
+
+$ scripts/tunnel_supervisor.sh status
+2026-12-09T10:18:43Z supervisor pid 2489516 running
+2026-12-09T10:18:43Z cloudflared pid 2491220 running
+2026-12-09T10:18:43Z url    https://jumping-rings-cornwall-endangered.trycloudflare.com
+2026-12-09T10:18:43Z origin 127.0.0.1:8140 http 200
+2026-12-09T10:18:43Z last   1	2489531	https://endif-geology-photographer-tons.trycloudflare.com	2026-12-09T10:17:19Z	2026-12-09T10:18:36Z	137	terminated by signal 9
+exit=0
+
+GET /health through incarnation 2:
+
+$ scripts/tunnel_supervisor.sh probe
+2026-12-09T10:18:43Z attempt 1: HTTP 000 from https://jumping-rings-cornwall-endangered.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:18:48Z attempt 2: HTTP 000 from https://jumping-rings-cornwall-endangered.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:18:53Z attempt 3: HTTP 000 from https://jumping-rings-cornwall-endangered.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:18:58Z attempt 4: HTTP 000 from https://jumping-rings-cornwall-endangered.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:19:03Z attempt 5: HTTP 000 from https://jumping-rings-cornwall-endangered.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:19:08Z attempt 6: HTTP 000 from https://jumping-rings-cornwall-endangered.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:19:13Z attempt 7: HTTP 000 from https://jumping-rings-cornwall-endangered.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:19:18Z attempt 8: HTTP 000 from https://jumping-rings-cornwall-endangered.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:19:23Z attempt 9: HTTP 000 from https://jumping-rings-cornwall-endangered.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:19:28Z attempt 10: HTTP 000 from https://jumping-rings-cornwall-endangered.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:19:34Z attempt 11: HTTP 000 from https://jumping-rings-cornwall-endangered.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:19:39Z attempt 12: HTTP 000 from https://jumping-rings-cornwall-endangered.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:19:44Z attempt 13: HTTP 200 from https://jumping-rings-cornwall-endangered.trycloudflare.com/health
+2026-12-09T10:19:44Z body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T10:19:44Z commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+exit=0
+
+$ cat reports/tunnel_probe_head.txt
+HTTP/2 200
+date: Wed, 09 Dec 2026 10:19:44 GMT
+content-type: application/json
+content-length: 132
+cf-ray: a67345f0cafcf683-LHR
+cf-cache-status: DYNAMIC
+server: cloudflare
+x-robots-tag: none
+x-robots-tag: none
+
+exit=0
+
+
+=== T549 stage 3: kill incarnation 2 with SIGTERM, the supervisor's second recovery ===
+incarnation 2 was pid 2491220 at https://jumping-rings-cornwall-endangered.trycloudflare.com
+
+$ kill -TERM 2491220
+exit=0
+
+$ bash -c ps -p 2491220 -o pid=,cmd= || echo 'pid 2491220 gone'
+pid 2491220 gone
+exit=0
+the dead URL now:
+
+$ curl -sS -o /dev/null -w %{http_code} --max-time 20 https://jumping-rings-cornwall-endangered.trycloudflare.com/health
+530exit=0
+
+new cloudflared pid 2492003 after 3s (was 2491220)
+new url https://adjust-function-retained-jan.trycloudflare.com after 6s
+incarnation 3: pid 2492003 url https://adjust-function-retained-jan.trycloudflare.com
+
+$ bash -c tr '\0' ' ' < /proc/2492003/cmdline; echo
+/tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2 --loglevel info
+exit=0
+
+$ scripts/tunnel_supervisor.sh status
+2026-12-09T10:19:56Z supervisor pid 2489516 running
+2026-12-09T10:19:56Z cloudflared pid 2492003 running
+2026-12-09T10:19:56Z url    https://adjust-function-retained-jan.trycloudflare.com
+2026-12-09T10:19:56Z origin 127.0.0.1:8140 http 200
+2026-12-09T10:19:56Z last   2	2491220	https://jumping-rings-cornwall-endangered.trycloudflare.com	2026-12-09T10:18:39Z	2026-12-09T10:19:47Z	0	exited with status 0; cloudflared log: 2026-12-09T10:19:47Z INF Initiating graceful shutdown due to signal terminated ...
+exit=0
+
+GET /health through incarnation 3:
+
+$ scripts/tunnel_supervisor.sh probe
+2026-12-09T10:19:56Z attempt 1: HTTP 000 from https://adjust-function-retained-jan.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:20:01Z attempt 2: HTTP 000 from https://adjust-function-retained-jan.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:20:06Z attempt 3: HTTP 000 from https://adjust-function-retained-jan.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:20:11Z attempt 4: HTTP 000 from https://adjust-function-retained-jan.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:20:17Z attempt 5: HTTP 000 from https://adjust-function-retained-jan.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:20:22Z attempt 6: HTTP 000 from https://adjust-function-retained-jan.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:20:27Z attempt 7: HTTP 000 from https://adjust-function-retained-jan.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:20:32Z attempt 8: HTTP 000 from https://adjust-function-retained-jan.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:20:37Z attempt 9: HTTP 000 from https://adjust-function-retained-jan.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:20:42Z attempt 10: HTTP 000 from https://adjust-function-retained-jan.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:20:47Z attempt 11: HTTP 000 from https://adjust-function-retained-jan.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:20:52Z attempt 12: HTTP 000 from https://adjust-function-retained-jan.trycloudflare.com/health, retrying in 5s
+2026-12-09T10:20:57Z attempt 13: HTTP 200 from https://adjust-function-retained-jan.trycloudflare.com/health
+2026-12-09T10:20:57Z body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T10:20:57Z commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+exit=0
+
+$ cat reports/tunnel_probe_head.txt
+HTTP/2 200
+date: Wed, 09 Dec 2026 10:20:57 GMT
+content-type: application/json
+content-length: 132
+cf-ray: a67347baae10054f-LHR
+cf-cache-status: DYNAMIC
+server: cloudflare
+x-robots-tag: none
+x-robots-tag: none
+
+exit=0
+
+
+=== T549 stage 4: the three incarnations side by side, then stop ===
+
+$ scripts/tunnel_supervisor.sh incarnations
+incarnation pid      url                                                   started (UTC)         exited (UTC)          code reason
+1           2489531  https://endif-geology-photographer-tons.trycloudflare.com 2026-12-09T10:17:19Z  2026-12-09T10:18:36Z  137  terminated by signal 9
+2           2491220  https://jumping-rings-cornwall-endangered.trycloudflare.com 2026-12-09T10:18:39Z  2026-12-09T10:19:47Z  0    exited with status 0; cloudflared log: 2026-12-09T10:19:47Z INF Initiating graceful shutdown due to signal terminated ...
+3 (live)    2492003  https://adjust-function-retained-jan.trycloudflare.com running               -                     -    running, no exit yet
+exit=0
+
+each incarnation's own cloudflared log, last lines (the logged reason's source):
+--- reports/tunnel_supervisor.d/inc-1.log
+2026-12-09T10:17:23Z INF precheck component="Cloudflare API" details="API is reachable" run_id=cd7add09-3664-4417-8064-9dc0edb48fca status=pass target=api.cloudflare.com:443
+2026-12-09T10:17:23Z INF precheck complete hard_fail=false run_id=cd7add09-3664-4417-8064-9dc0edb48fca suggested_protocol=http2
+2026-12-09T10:17:24Z INF Registered tunnel connection connIndex=0 connection=c7a0a0bc-c6b2-41fa-9176-466dc88382f3 event=0 ip=2606:4700:a8::5 location=lhr13 protocol=http2
+--- reports/tunnel_supervisor.d/inc-2.log
+2026-12-09T10:19:47Z ERR no more connections active and exiting
+2026-12-09T10:19:47Z INF Tunnel server stopped
+2026-12-09T10:19:47Z INF Metrics server stopped
+--- reports/tunnel_supervisor.d/inc-3.log
+2026-12-09T10:19:55Z INF precheck component="Cloudflare API" details="API is reachable" run_id=841cde52-6ae1-4e42-9a91-5f779dd10a5f status=pass target=api.cloudflare.com:443
+2026-12-09T10:19:55Z INF precheck complete hard_fail=false run_id=841cde52-6ae1-4e42-9a91-5f779dd10a5f suggested_protocol=http2
+2026-12-09T10:19:55Z INF Registered tunnel connection connIndex=0 connection=020b97fd-ca8e-439c-afde-c49ac7d12d14 event=0 ip=2606:4700:a8::10 location=lhr13 protocol=http2
+
+the supervisor's event log, whole:
+
+$ cat reports/tunnel_supervisor.log
+2026-12-09T10:17:19Z supervisor pid 2489516 started: 5 restarts allowed, 3s delay, child log dir reports/tunnel_supervisor.d
+2026-12-09T10:17:19Z origin 127.0.0.1:8140 answering 200
+2026-12-09T10:17:19Z incarnation 1: starting cloudflared: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2
+2026-12-09T10:17:19Z incarnation 1: cloudflared pid 2489531, log reports/tunnel_supervisor.d/inc-1.log, pid file reports/tunnel.pid
+2026-12-09T10:17:23Z incarnation 1: url https://endif-geology-photographer-tons.trycloudflare.com recorded in reports/tunnel_url.txt
+2026-12-09T10:18:36Z incarnation 1: pid 2489531 terminated by signal 9 (exit code 137) after publishing https://endif-geology-photographer-tons.trycloudflare.com
+2026-12-09T10:18:36Z restart 1 of 5 in 3s, because pid 2489531 terminated by signal 9; origin 127.0.0.1:8140 http 200
+2026-12-09T10:18:39Z incarnation 2: starting cloudflared: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2
+2026-12-09T10:18:39Z incarnation 2: cloudflared pid 2491220, log reports/tunnel_supervisor.d/inc-2.log, pid file reports/tunnel.pid
+2026-12-09T10:18:43Z incarnation 2: url https://jumping-rings-cornwall-endangered.trycloudflare.com recorded in reports/tunnel_url.txt
+2026-12-09T10:19:47Z incarnation 2: pid 2491220 exited with status 0; cloudflared log: 2026-12-09T10:19:47Z INF Initiating graceful shutdown due to signal terminated ... (exit code 0) after publishing https://jumping-rings-cornwall-endangered.trycloudflare.com
+2026-12-09T10:19:47Z restart 2 of 5 in 3s, because pid 2491220 exited with status 0; cloudflared log: 2026-12-09T10:19:47Z INF Initiating graceful shutdown due to signal terminated ...; origin 127.0.0.1:8140 http 200
+2026-12-09T10:19:50Z incarnation 3: starting cloudflared: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2
+2026-12-09T10:19:50Z incarnation 3: cloudflared pid 2492003, log reports/tunnel_supervisor.d/inc-3.log, pid file reports/tunnel.pid
+2026-12-09T10:19:55Z incarnation 3: url https://adjust-function-retained-jan.trycloudflare.com recorded in reports/tunnel_url.txt
+exit=0
+
+
+$ scripts/tunnel_supervisor.sh stop
+2026-12-09T10:21:03Z TERM to supervisor pid 2489516
+2026-12-09T10:21:04Z supervisor pid 2489516 gone after 1s, exit status 0
+exit=0
+
+$ scripts/tunnel_supervisor.sh status
+2026-12-09T10:21:04Z supervisor pid none not running (last exit 0)
+2026-12-09T10:21:04Z cloudflared pid none not running
+2026-12-09T10:21:04Z url    https://adjust-function-retained-jan.trycloudflare.com
+2026-12-09T10:21:04Z origin 127.0.0.1:8140 http 200
+2026-12-09T10:21:04Z last   3	2492003	https://adjust-function-retained-jan.trycloudflare.com	2026-12-09T10:19:50Z	2026-12-09T10:21:03Z	143	terminated by signal 15; cloudflared log: 2026-12-09T10:21:03Z INF Initiating graceful shutdown due to signal terminated ...
+exit=0
+nothing of ours left on :8140 (the origin, which the supervisor does not own, stays):
+
+$ bash -c ps -eo pid,cmd | grep cloudflared | grep -v grep | grep 8140 || echo 'no cloudflared for 8140'
+no cloudflared for 8140
+exit=0
+
+after stop, the last URL answers 530 again:
+
+$ curl -sS -o /dev/null -w %{http_code} --max-time 20 https://adjust-function-retained-jan.trycloudflare.com/health
+530exit=0
+
+
+$ cat reports/tunnel_supervisor.exit
+0
+exit=0
+
+
+=== T549 stage 5: the restart budget is finite (EC8A_MAX_RESTARTS=1), so it gives up and exits 1 ===
+state dir for this run: /home/liskov/.hermes/cache/scratch/t549_budget (scratch, so it cannot clash with reports/)
+policy for this run: EC8A_MAX_RESTARTS=1, EC8A_RESTART_DELAY=1
+
+$ env EC8A_STATE_DIR=/home/liskov/.hermes/cache/scratch/t549_budget EC8A_MAX_RESTARTS=1 EC8A_RESTART_DELAY=1 scripts/tunnel_supervisor.sh start
+2026-12-09T10:21:33Z supervisor pid 2493271 recorded in /home/liskov/.hermes/cache/scratch/t549_budget/tunnel_supervisor.pid
+2026-12-09T10:21:38Z tunnel url https://lance-catch-seekers-affiliates.trycloudflare.com recorded in /home/liskov/.hermes/cache/scratch/t549_budget/tunnel_url.txt
+2026-12-09T10:21:38Z cloudflared pid 2493286 recorded in /home/liskov/.hermes/cache/scratch/t549_budget/tunnel.pid
+exit=0
+incarnation 1: pid 2493286 url https://lance-catch-seekers-affiliates.trycloudflare.com
+
+$ kill -KILL 2493286
+exit=0
+new cloudflared pid 2493581 after 3s (was 2493286)
+url https://pipes-downloaded-pages-horses.trycloudflare.com after 5s
+incarnation 2: pid 2493581 url https://pipes-downloaded-pages-horses.trycloudflare.com (this was the one restart the budget allowed)
+
+$ kill -KILL 2493581
+exit=0
+
+$ bash -c ps -eo pid,cmd | grep 'tunnel_supervisor.sh run' | grep -v grep || echo 'supervisor gone'
+supervisor gone
+exit=0
+
+$ env EC8A_STATE_DIR=/home/liskov/.hermes/cache/scratch/t549_budget scripts/tunnel_supervisor.sh incarnations
+incarnation pid      url                                                   started (UTC)         exited (UTC)          code reason
+1           2493286  https://lance-catch-seekers-affiliates.trycloudflare.com 2026-12-09T10:21:33Z  2026-12-09T10:21:38Z  137  terminated by signal 9
+2           2493581  https://pipes-downloaded-pages-horses.trycloudflare.com 2026-12-09T10:21:39Z  2026-12-09T10:21:44Z  137  terminated by signal 9
+exit=0
+the supervisor's own exit status:
+
+$ cat /home/liskov/.hermes/cache/scratch/t549_budget/tunnel_supervisor.exit
+1
+exit=0
+the last lines of its event log:
+
+$ tail -n 6 /home/liskov/.hermes/cache/scratch/t549_budget/tunnel_supervisor.log
+2026-12-09T10:21:39Z incarnation 2: starting cloudflared: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2
+2026-12-09T10:21:39Z incarnation 2: cloudflared pid 2493581, log /home/liskov/.hermes/cache/scratch/t549_budget/tunnel_supervisor.d/inc-2.log, pid file /home/liskov/.hermes/cache/scratch/t549_budget/tunnel.pid
+2026-12-09T10:21:43Z incarnation 2: url https://pipes-downloaded-pages-horses.trycloudflare.com recorded in /home/liskov/.hermes/cache/scratch/t549_budget/tunnel_url.txt
+2026-12-09T10:21:44Z incarnation 2: pid 2493581 terminated by signal 9 (exit code 137) after publishing https://pipes-downloaded-pages-horses.trycloudflare.com
+2026-12-09T10:21:44Z giving up: restart budget exhausted (EC8A_MAX_RESTARTS=1, 1 restarts used); exits 1, no tunnel is up
+2026-12-09T10:21:44Z supervisor pid 2493271 exiting with status 1 (status also in /home/liskov/.hermes/cache/scratch/t549_budget/tunnel_supervisor.exit)
+exit=0
+
+$ bash -c ps -eo pid,cmd | grep cloudflared | grep -v grep | grep 8140 || echo 'no cloudflared for 8140'
+no cloudflared for 8140
+exit=0
+
+
+=== T549 stage 5b: a cloudflared that cannot start at all is a crash loop, not a restart loop (exit 2) ===
+state dir: /home/liskov/.hermes/cache/scratch/t549_crash; CLOUDFLARED=/bin/false, EC8A_MAX_FAST_FAILS=2
+
+$ env EC8A_STATE_DIR=/home/liskov/.hermes/cache/scratch/t549_crash CLOUDFLARED=/bin/false EC8A_MAX_FAST_FAILS=2 EC8A_RESTART_DELAY=1 scripts/tunnel_supervisor.sh start
+2026-12-09T10:21:48Z supervisor pid 2493854 recorded in /home/liskov/.hermes/cache/scratch/t549_crash/tunnel_supervisor.pid
+2026-12-09T10:21:50Z supervisor exited before publishing a URL (status 2); last log lines:
+2026-12-09T10:21:48Z restart 1 of 5 in 1s, because pid 2493869 exited before publishing a URL, exited with status 1; origin 127.0.0.1:8140 http 200
+2026-12-09T10:21:49Z incarnation 2: starting cloudflared: /bin/false tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2
+2026-12-09T10:21:49Z incarnation 2: cloudflared pid 2493984, log /home/liskov/.hermes/cache/scratch/t549_crash/tunnel_supervisor.d/inc-2.log, pid file /home/liskov/.hermes/cache/scratch/t549_crash/tunnel.pid
+2026-12-09T10:21:49Z incarnation 2: pid 2493984 exited before publishing a URL, exited with status 1 (exit code 1)
+2026-12-09T10:21:49Z giving up: 2 consecutive incarnations failed before publishing a URL (EC8A_MAX_FAST_FAILS=2); exits 2, no tunnel is up
+2026-12-09T10:21:49Z supervisor pid 2493854 exiting with status 2 (status also in /home/liskov/.hermes/cache/scratch/t549_crash/tunnel_supervisor.exit)
+exit=1
+the supervisor's own exit status:
+
+$ cat /home/liskov/.hermes/cache/scratch/t549_crash/tunnel_supervisor.exit
+2
+exit=0
+
+$ env EC8A_STATE_DIR=/home/liskov/.hermes/cache/scratch/t549_crash scripts/tunnel_supervisor.sh incarnations
+incarnation pid      url                                                   started (UTC)         exited (UTC)          code reason
+1           2493869  none                                                  2026-12-09T10:21:48Z  2026-12-09T10:21:48Z  1    exited before publishing a URL, exited with status 1
+2           2493984  none                                                  2026-12-09T10:21:49Z  2026-12-09T10:21:49Z  1    exited before publishing a URL, exited with status 1
+exit=0
+
+
+=== T549 stage 6: no origin means no tunnel - the supervisor refuses instead of publishing a 502 ===
+state dir: /home/liskov/.hermes/cache/scratch/t549_origin; EC8A_ORIGIN_PORT=8199, where nothing listens
+
+$ env EC8A_STATE_DIR=/home/liskov/.hermes/cache/scratch/t549_origin EC8A_ORIGIN_PORT=8199 scripts/tunnel_supervisor.sh run
+2026-12-09T10:21:51Z supervisor pid 2494055 started: 5 restarts allowed, 3s delay, child log dir /home/liskov/.hermes/cache/scratch/t549_origin/tunnel_supervisor.d
+2026-12-09T10:21:51Z error: origin 127.0.0.1:8199 answered http 000, not 200; a tunnel over it would serve 502. Start it with: scripts/tunnel_restart.sh start
+2026-12-09T10:21:51Z supervisor pid 2494055 exiting with status 1 (status also in /home/liskov/.hermes/cache/scratch/t549_origin/tunnel_supervisor.exit)
+exit=1
+
+$ cat /home/liskov/.hermes/cache/scratch/t549_origin/tunnel_supervisor.exit
+1
+exit=0
+
+$ bash -c ls /home/liskov/.hermes/cache/scratch/t549_origin/tunnel_url.txt 2>/dev/null || echo 'no URL was recorded'
+no URL was recorded
+exit=0

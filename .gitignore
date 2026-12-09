@@ -19,4 +19,14 @@ reports/tunnel_cloudflared.log
 reports/tunnel_origin.log
 reports/tunnel_probe_body.txt
 reports/tunnel_probe_head.txt
+# The same state for the T549 supervisor: its pid, exit status, event log, incarnation table and
+# per-incarnation cloudflared logs. reports/tunnel_supervisor.txt and its raw log are evidence and
+# stay tracked; these are what the running host writes.
+reports/tunnel_supervisor.pid
+reports/tunnel_supervisor.exit
+reports/tunnel_supervisor.lock
+reports/tunnel_supervisor.log
+reports/tunnel_supervisor.stdout.log
+reports/tunnel_supervisor_incarnations.txt
+reports/tunnel_supervisor.d/
 
