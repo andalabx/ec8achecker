@@ -1,0 +1,295 @@
+T461: 50 idle connections held against the waitress entry point
+==============================================================================
+
+generated                2026-12-09T03:16:42+01:00
+repo (probe lives here)  /home/liskov/work/repos/naijaocr
+tree served (--root)     /home/liskov/.hermes/cache/scratch/t461_tree
+git HEAD (served tree)   401f83d6e523cddd6aaa4b766bd0ef8c74c2c546
+git describe             401f83d web: bound the multipart part-header block at 64 KiB of counted bytes (T456)
+git branch               HEAD
+web/wsgi.py              97f4d82972d0d3842e3514fb2bf646a964e972037fee022e43d886c7ace3fd3d
+web/service.py           97d737979ea5643ba3f603f63fea8dad4aba67499f001ec7d6618129945871b8
+scripts/serve_prod.sh    80af9e8014ae51feb19e48d5d882291e8c94c5f0c8357e899c527b69fbc06469
+
+interpreter (server)     /home/liskov/work/repos/naijaocr/.venv/bin/python
+server expected          waitress
+waitress version         3.0.2
+server wheel             waitress-3.0.2-py3-none-any.whl
+wheel bytes              56232
+wheel sha256             c56d67fd6e87c2ee598b76abdd4e96cfad1f24cacdea5078d382b1f9d7b5ed2e
+installed waitress       /home/liskov/work/repos/naijaocr/.venv/lib/python3.12/site-packages/waitress
+installed channel.py     6b44713fd38f8917e6d29a5ab35d1579299d582980bcf5d390df7b70e8018215
+installed adjust.py      f1ed00a8217a79f5d3ededad82b2cc8b426079d3167839714760ec9a3a8aea12
+launch script            scripts/serve_prod.sh 127.0.0.1 47601
+listen                   http://127.0.0.1:47601/extract
+
+server startup output (from the script itself, before the first request):
+    stderr: server: waitress
+    stderr: command: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:47601 web.wsgi:application
+    stderr: INFO:waitress:Serving on http://127.0.0.1:47601
+
+This server writes no per-request access log, so there is no log cross-check.
+    Server header on the real requests  waitress / waitress / waitress
+
+The setting that governs the timeout, quoted from the pinned 3.0.2 source
+------------------------------------------------------------------------------
+waitress/adjustments.py (the installed copy of the wheel above):
+
+    148:     # number of threads available for tasks
+    149:     threads = 4
+    231:     connection_limit = 100
+    234:     cleanup_interval = 30
+    237:     channel_timeout = 120
+
+    (149 `threads = 4` is the pool a completed request waits for; 231 is
+     `connection_limit`, 234 `cleanup_interval`, 237 `channel_timeout`, whose
+     comment above reads `# Maximum seconds to leave an inactive connection open.`)
+
+waitress/server.py, the maintenance pass that enforces it:
+
+    340:         return addr
+    341: 
+    342:     def maintenance(self, now):
+    343:         """
+    344:         Closes channels that have not had any activity in a while.
+    345: 
+    346:         The timeout is configured through adj.channel_timeout (seconds).
+    347:         """
+    348:         cutoff = now - self.adj.channel_timeout
+    349:         for channel in self.active_channels.values():
+    350:             if (not channel.requests) and channel.last_activity < cutoff:
+    351:                 channel.will_close = True
+    352: 
+
+    and the tick guard that runs that pass at most every `cleanup_interval`:
+
+    264:     def readable(self):
+    265:         now = time.time()
+    266:         if now >= self.next_channel_cleanup:
+    267:             self.next_channel_cleanup = now + self.adj.cleanup_interval
+    268:             self.maintenance(now)
+    269: 
+
+So channel_timeout = 120 s is not a per-socket timer: it is a cutoff compared in a
+maintenance pass that runs at most once every cleanup_interval = 30 s. The close
+therefore lands at or after 120 s of inactivity, and can lag it by up to 30 s. The
+condition is `not channel.requests`, so a connection that has not completed its
+request line is eligible and one with a request in flight is not. 50 idle
+connections sit at half of connection_limit = 100, so this does not reach the point
+where the listener stops accepting.
+
+What was sent
+------------------------------------------------------------------------------
+    per connection  b'POST /extract HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Le'
+                    no blank line, so the header block never completes
+    connections     50 per round, 2 round(s), 100 total
+    fixture         fixtures/sample_sheet_stub.png (7154 B multipart body)
+
+Acceptance
+------------------------------------------------------------------------------
+connections attempted    50 per round, 2 round(s)
+TCP connect + partial send 50 of 50 (round 1; all rounds accepted 100)
+connect failures         0
+server-side ESTABLISHED peak 51 (from /proc/net/tcp, 20 ms online)
+                         the peak sample also catches the real request's own socket
+                         and, at a round boundary, sockets just closed but still in
+                         the kernel's table; the at-rest counts are below
+all held simultaneously  yes
+server threads peak      5 (main thread plus the 4 waitress workers)
+
+How long each held connection survived
+------------------------------------------------------------------------------
+rounds held              2
+survival min / p50 / max 120.16 / 120.16 / 120.26 s
+inside the 120-150 s window 100 of 100
+closed by the server     100 of 100
+close outcomes           {'eof': 100}
+bytes the server sent    0 B in total (0 connections got any bytes)
+failures it reported     none: every close was EOF, no 4xx, no 5xx, no reset
+
+round 1: 50 connections held, 50 of 50 closed inside 120-150 s
+ n  conn ms  survival s  outcome                 bytes in
+------------------------------------------------------------------------------
+ 1    0.211      120.16  eof                           0
+ 2    0.089      120.16  eof                           0
+ 3    0.126      120.16  eof                           0
+ 4    0.104      120.16  eof                           0
+ 5    0.122      120.16  eof                           0
+ 6    0.409      120.16  eof                           0
+ 7    0.101      120.16  eof                           0
+ 8    0.085      120.16  eof                           0
+ 9    0.093      120.16  eof                           0
+10    0.091      120.16  eof                           0
+11    0.160      120.16  eof                           0
+12    0.140      120.16  eof                           0
+13    0.114      120.16  eof                           0
+14    0.093      120.16  eof                           0
+15    0.070      120.16  eof                           0
+16    0.107      120.16  eof                           0
+17    0.105      120.16  eof                           0
+18    0.132      120.16  eof                           0
+19    0.087      120.16  eof                           0
+20    0.075      120.16  eof                           0
+21    0.136      120.16  eof                           0
+22    0.125      120.16  eof                           0
+23    0.114      120.16  eof                           0
+24    0.196      120.16  eof                           0
+25    0.109      120.16  eof                           0
+26    0.121      120.16  eof                           0
+27    0.084      120.16  eof                           0
+28    0.152      120.16  eof                           0
+29    0.091      120.16  eof                           0
+30    0.084      120.16  eof                           0
+31    0.126      120.16  eof                           0
+32    0.098      120.16  eof                           0
+33    0.110      120.16  eof                           0
+34    0.132      120.16  eof                           0
+35    0.336      120.16  eof                           0
+36    0.138      120.16  eof                           0
+37    0.140      120.16  eof                           0
+38    0.113      120.16  eof                           0
+39    0.108      120.16  eof                           0
+40    0.072      120.16  eof                           0
+41    0.113      120.16  eof                           0
+42    0.074      120.16  eof                           0
+43    0.175      120.16  eof                           0
+44    0.114      120.16  eof                           0
+45    0.072      120.16  eof                           0
+46    0.072      120.16  eof                           0
+47    0.077      120.16  eof                           0
+48    0.071      120.16  eof                           0
+49    0.114      120.16  eof                           0
+50    0.084      120.16  eof                           0
+
+  round 1 survival  min 120.16 s  p50 120.16 s  max 120.16 s
+    offset past channel_timeout: +0.16 s
+
+round 2: 50 connections held, 50 of 50 closed inside 120-150 s
+ n  conn ms  survival s  outcome                 bytes in
+------------------------------------------------------------------------------
+ 1    1.147      120.26  eof                           0
+ 2    0.113      120.26  eof                           0
+ 3    0.104      120.26  eof                           0
+ 4    0.130      120.26  eof                           0
+ 5    0.148      120.26  eof                           0
+ 6    0.068      120.26  eof                           0
+ 7    0.131      120.26  eof                           0
+ 8    0.124      120.26  eof                           0
+ 9    0.126      120.26  eof                           0
+10    0.102      120.26  eof                           0
+11    0.097      120.26  eof                           0
+12    0.102      120.26  eof                           0
+13    0.077      120.26  eof                           0
+14    0.149      120.26  eof                           0
+15    0.113      120.26  eof                           0
+16    0.121      120.26  eof                           0
+17    0.137      120.26  eof                           0
+18    0.091      120.26  eof                           0
+19    0.101      120.26  eof                           0
+20    0.247      120.26  eof                           0
+21    0.080      120.26  eof                           0
+22    0.080      120.26  eof                           0
+23    0.068      120.26  eof                           0
+24    0.076      120.26  eof                           0
+25    0.122      120.26  eof                           0
+26    0.115      120.26  eof                           0
+27    0.140      120.26  eof                           0
+28    0.091      120.26  eof                           0
+29    0.080      120.26  eof                           0
+30    0.089      120.26  eof                           0
+31    0.138      120.26  eof                           0
+32    0.118      120.26  eof                           0
+33    0.157      120.26  eof                           0
+34    2.179      120.25  eof                           0
+35    0.197      120.25  eof                           0
+36    0.122      120.25  eof                           0
+37    0.108      120.25  eof                           0
+38    0.071      120.25  eof                           0
+39    6.572      120.25  eof                           0
+40    0.121      120.25  eof                           0
+41    0.165      120.25  eof                           0
+42    0.147      120.25  eof                           0
+43    0.145      120.25  eof                           0
+44    0.113      120.25  eof                           0
+45    0.070      120.25  eof                           0
+46    0.108      120.25  eof                           0
+47    0.066      120.25  eof                           0
+48    0.059      120.25  eof                           0
+49    0.071      120.25  eof                           0
+50    0.129      120.25  eof                           0
+
+  round 2 survival  min 120.25 s  p50 120.26 s  max 120.26 s
+    offset past channel_timeout: +0.25 s
+
+Repeat comparison
+------------------------------------------------------------------------------
+round  accepted  min s   max s    offset  real req  ms      held open
+    1        50  120.16  120.16    +0.16       200    7.61    50
+    2        50  120.25  120.26    +0.25       200   15.06    50
+
+Offset is the smallest survival in that round minus channel_timeout: how far
+past the cutoff the maintenance pass that caught the round ran. Both rounds
+closed with no new connection in between, so the pass runs on its own cadence
+rather than on accepts, and a round that catches it later in the interval would
+show a larger offset, up to cleanup_interval.
+
+A real request while all of them were held
+------------------------------------------------------------------------------
+  round 1: status 200, 7.608 ms, 1122 B, key ok
+    fired 0.003 s after the last partial send; 50 of 50 still open at completion
+    sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+    server's ESTABLISHED count: 50 before the request and 50 after it
+    (the request's own socket may already be gone by then)
+  round 2: status 200, 15.061 ms, 1122 B, key ok
+    fired 0.004 s after the last partial send; 50 of 50 still open at completion
+    sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+    server's ESTABLISHED count: 50 before the request and 50 after it
+    (the request's own socket may already be gone by then)
+
+verdict                  a real request completes while the connections are held
+
+Baseline (before any connection was held) and after the hold:
+
+  baseline status / ms   200 / 7.389
+  baseline body          1122 B  sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+  after status / ms      200 / 17.516
+  after body             1122 B  sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+  pinned record          yes, all 4 bodies are the 1122-byte record
+
+Peak memory against the budget
+------------------------------------------------------------------------------
+samples                  9892 at 20 ms during the run
+budget (server process)  8388608 kB  (8.00 GiB)
+peak RSS (VmHWM)         23328 kB  (22.8 MiB)
+peak VmRSS               23328 kB  (22.8 MiB)
+share of budget          0.28 %
+headroom                 8365280 kB  (7.98 GiB)
+verdict                  within budget
+
+Shutdown
+------------------------------------------------------------------------------
+server exit code         -15 (SIGTERM after the last request)
+port after exit          closed
+hold window used      240.43 s (--hold-max 210)
+
+make check
+------------------------------------------------------------------------------
+command                  make check PYTHON=python3.12   (in /home/liskov/.hermes/cache/scratch/t461_tree)
+exit code                0
+tests                    Ran 38 tests in 6.273s
+result                   OK
+
+What this does not prove
+------------------------------------------------------------------------------
+- 50 connections is half of waitress's connection_limit, so nothing here says what
+  happens at the cap; the listener stops accepting at 100 and that path is unmeasured.
+- One burst of 50 per round, one loopback host, one client process. Close times are
+  read by a 50 ms select poll and the closes are quantised to the 30 s maintenance
+  tick, so a survival figure is the tick, not a per-connection timer reading.
+- Nothing here sends a body or a second request on a held connection: this is the
+  never-finishes-the-request-line case, not slowloris with headers, not slow-body.
+- No TLS, no proxy, no supervisor, no restart, no keep-alive reuse, no second server
+  for comparison. Peak RSS is one process's lifetime high-water mark, not a profile.
+- The route's extractor reads no pixels, so the 200s above mean the request was
+  framed and admitted, not that a sheet was read.
+
