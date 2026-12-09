@@ -403,9 +403,11 @@ from the repository:
 
 ## 13. Blockers
 
-None for the push. Two things an approver should know before a deploy. First, the shipped unit has
+None for the push. Three things an approver should know before a deploy. First, the shipped unit has
 no `EnvironmentFile=`, so the application refuses to start on a host until the drop-in in runbook
 5.1 is installed beside it. Second, the set is thirteen commits with two leaves, so
 `t552-supervisor-runbook` must appear in the refspec list or `eb44827` never leaves this host.
+Third, when the T600 gate in `web/front.py` is deployed the tunnel must target the gate's listen
+port, not the origin's 8140, or a wrong-token body still reaches waitress.
 
 Liskov Anda
