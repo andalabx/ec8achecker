@@ -392,6 +392,10 @@ under two labels. The run above is `reports/t521_smoke_matrix/run.txt`; the thre
 without waitress, the same install twice, a moved figure on a mutated record) are
 `reports/t521_smoke_matrix/red_paths.txt`.
 
+Re-run at the ticket commit `721a0ea`, the same three rows were green with the same four figures on
+each; that transcript is `reports/t521_smoke_matrix/run_post_commit.txt`. The commit adds no runtime
+file, so `3fad1d9` and `721a0ea` serve the same application.
+
 From a bare clone, pass `--python`: the script's own search finds no interpreter with waitress there
 and the run exits 2 with `smoke: no interpreter with waitress`. On the host, the
 `/srv/ec8achecker/venv` that section 2 installs satisfies that search, so the plain `make

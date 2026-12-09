@@ -1,7 +1,10 @@
 # T521 review: the third interpreter row in the smoke matrix, python3.14, named in section 9
 
-Branch `t521-smoke-matrix`, one commit on top of `3fad1d9`. No remote, nothing pushed, nothing
+Branch `t521-smoke-matrix`, two commits on top of `3fad1d9`. No remote, nothing pushed, nothing
 deployed.
+
+- `721a0ea` smoke: run the section 9 matrix under three interpreters, 3.14 third (T521)
+- this commit — reports: the same matrix re-run at `721a0ea`
 
 ## Problem
 
@@ -42,7 +45,8 @@ matrix, but of `make check`, which never imports waitress and never serves a req
 - `make check` — Ran 42 tests, OK.
 - `git diff --check` — clean.
 
-Transcripts: `reports/t521_smoke_matrix/run.txt` (the three-row run, full) and
+Transcripts: `reports/t521_smoke_matrix/run.txt` (the three-row run, full),
+`reports/t521_smoke_matrix/run_post_commit.txt` (the same rows at `721a0ea`) and
 `reports/t521_smoke_matrix/red_paths.txt`. Ticket artifact: `/home/liskov/work/artifacts/T521/`.
 
 ## Not done
