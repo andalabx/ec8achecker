@@ -1,0 +1,49 @@
+T496 — make check-smoke from the tip
+date:    2026-12-09T06:18:25+01:00
+host:    Linux 6.8.0-147-generic x86_64
+repo:    /home/liskov/work/repos/naijaocr
+branch:  t490-check-smoke
+commit:  d36ae8953354c2906a52669ae472b9f042ac317d
+command: make check-smoke
+
+scripts/smoke.sh 
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           d36ae8953354 deploy: name make check-smoke in runbook section 9 (T496)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/work/repos/naijaocr/.venv/bin/python 3.12.3
+  waitress           3.0.2
+  fixture            /home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:51437 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2251610
+  bind               http://127.0.0.1:51437
+  log: INFO:waitress:Serving on http://127.0.0.1:51437
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png http://127.0.0.1:51437/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 05:18:25 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+exit:    0
+
+--- $ git status --porcelain   (tree after the run, runbook and reports are the only untracked/new paths)
+?? evidence/body_limit_audit.md
+?? reports/check_matrix_redpath.txt
+?? reports/clean_clone_t389.txt
+?? reports/hostile_guard_landed.txt
+?? reports/runbook_check_smoke/

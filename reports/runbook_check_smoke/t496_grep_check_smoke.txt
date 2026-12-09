@@ -1,0 +1,16 @@
+T496 — grep -n check-smoke deploy/HOST_RUNBOOK.md
+date:    2026-12-09T06:18:25+01:00
+host:    Linux 6.8.0-147-generic x86_64
+repo:    /home/liskov/work/repos/naijaocr
+branch:  t490-check-smoke
+commit:  d36ae8953354c2906a52669ae472b9f042ac317d
+
+$ grep -n check-smoke deploy/HOST_RUNBOOK.md
+17:Amended by T496 (engineering) on branch `t490-check-smoke`: section 9 now names `make check-smoke` as
+311:    make check-smoke
+348:`make check-smoke SMOKE_ARGS="--record-fixture <path>"`. The target is the operator path; the hand
+exit:    0
+
+--- the same grep against the parent commit c091546, where T494 found the gap
+$ git show c091546:deploy/HOST_RUNBOOK.md | grep -n check-smoke
+exit:    1
