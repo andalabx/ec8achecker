@@ -1,0 +1,152 @@
+# T621 raw transcript 2026-12-09T16:46:48Z host vmi3125414
+# HEAD 63aa97c371bdcb058135d0eb459d5da713bad26c
+
+## 1. before: plain status, gate pid, both /health codes
+2026-12-09T16:46:48Z supervisor pid 2809740 running
+2026-12-09T16:46:48Z cloudflared pid 2809885 running
+2026-12-09T16:46:48Z url    https://ours-street-performs-wayne.trycloudflare.com
+2026-12-09T16:46:48Z origin 127.0.0.1:18000 http 200, gate pid 2814440 running, supervise 0, gate supervise 1
+2026-12-09T16:46:49Z upstream 127.0.0.1:8140 http 200, waitress pid 2809567 running (not supervised)
+2026-12-09T16:46:49Z last   1	2809759	none	2026-12-09T16:11:34Z	2026-12-09T16:11:36Z	1	exited before publishing a URL, exited with status 1; cloudflared log: quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed
+gate pid  2814440: .venv/bin/python -m web.front --listen=127.0.0.1:18000 --upstream=127.0.0.1:8140 
+gate cwd  /home/liskov/work/repos/naijaocr
+origin pid 2809567: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application 
+gate   127.0.0.1:18000/health http 200
+origin 127.0.0.1:8140/health http 200
+running supervisor pid 2809740 was started with: EC8A_ORIGIN_SUPERVISE=0 EC8A_ORIGIN_PORT=18000 
+
+## 2. kill the gate: kill -TERM 2814440
+pid 2814440 gone
+gate 127.0.0.1:18000/health http 000 (000 = nothing listening)
+2026-12-09T16:46:53Z origin 127.0.0.1:18000 http 000, gate pid none not running, supervise 0, gate supervise 1
+2026-12-09T16:46:54Z upstream 127.0.0.1:8140 http 200, waitress pid 2809567 running (not supervised)
+the supervisor that is still running does not own the gate (it was started before this change)
+
+## 3. plain restart, no EC8A_ORIGIN_PORT and no EC8A_ORIGIN_SUPERVISE in the environment
+2026-12-09T16:46:54Z TERM to supervisor pid 2809740
+2026-12-09T16:46:55Z supervisor pid 2809740 gone after 1s, exit status 0
+2026-12-09T16:46:55Z no live gate: no pid in reports/tunnel_gate.pid and no web.front on 127.0.0.1:18000
+2026-12-09T16:46:56Z supervisor pid 2841654 recorded in reports/tunnel_supervisor.pid
+2026-12-09T16:47:01Z tunnel url https://auction-russia-accompanying-with.trycloudflare.com recorded in reports/tunnel_url.txt
+2026-12-09T16:47:01Z cloudflared pid 2841717 recorded in reports/tunnel.pid
+restart exit=0
+
+## 4. what the restart brought up
+gate pid   2841688 (was 2814440): /home/liskov/work/repos/naijaocr/.venv/bin/python -m web.front --listen=127.0.0.1:18000 --upstream=127.0.0.1:8140 
+gate cwd   /home/liskov/work/repos/naijaocr
+tunnel pid 2841717: /tmp/cloudflared tunnel --url http://127.0.0.1:18000 --no-autoupdate --protocol http2 --loglevel info 
+url        https://auction-russia-accompanying-with.trycloudflare.com
+--- GET /health on 18000 ---
+{"commit": "ad36f741a3d21856d3553f755e50cfd6acf64060", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+gate 127.0.0.1:18000/health http 200
+--- listeners ---
+  LISTEN 0      1024                                127.0.0.1:8140       0.0.0.0:*    users:(("python",pid=2809567,fd=6))                          
+  LISTEN 0      64                                  127.0.0.1:18000      0.0.0.0:*    users:(("python",pid=2841688,fd=3))                          
+--- supervisor log, this run ---
+2026-12-09T16:11:34Z incarnation 1: cloudflared pid 2809759, log reports/tunnel_supervisor.d/inc-1.log, pid file reports/tunnel.pid
+2026-12-09T16:11:36Z incarnation 1: pid 2809759 exited before publishing a URL, exited with status 1; cloudflared log: quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed (exit code 1)
+2026-12-09T16:11:36Z restart 1 of 5 in 3s, because pid 2809759 exited before publishing a URL, exited with status 1; cloudflared log: quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed; origin 127.0.0.1:18000 http 200
+2026-12-09T16:11:39Z incarnation 2: starting cloudflared: /tmp/cloudflared tunnel --url http://127.0.0.1:18000 --no-autoupdate --protocol http2
+2026-12-09T16:11:39Z incarnation 2: cloudflared pid 2809885, log reports/tunnel_supervisor.d/inc-2.log, pid file reports/tunnel.pid
+2026-12-09T16:11:44Z incarnation 2: url https://ours-street-performs-wayne.trycloudflare.com recorded in reports/tunnel_url.txt
+2026-12-09T16:46:54Z signal received: TERM to cloudflared pid 2809885, no restart
+2026-12-09T16:46:54Z incarnation 2: pid 2809885 terminated by signal 15; cloudflared log: 2026-12-09T16:46:54Z INF Initiating graceful shutdown due to signal terminated ... (exit code 143) after publishing https://ours-street-performs-wayne.trycloudflare.com
+2026-12-09T16:46:54Z stop requested: exiting 0 after incarnation 2 without a restart
+2026-12-09T16:46:54Z supervisor pid 2809740 exiting with status 0 (status also in reports/tunnel_supervisor.exit)
+2026-12-09T16:46:55Z supervisor pid 2841654 started: 5 restarts allowed, 3s delay, child log dir reports/tunnel_supervisor.d
+2026-12-09T16:46:56Z gate 127.0.0.1:18000 answered http 000; starting web.front in front of 127.0.0.1:8140 (EC8A_GATE_SUPERVISE=1)
+2026-12-09T16:46:56Z gate: starting: /home/liskov/work/repos/naijaocr/.venv/bin/python -m web.front --listen=127.0.0.1:18000 --upstream=127.0.0.1:8140 (cwd /home/liskov/work/repos/naijaocr)
+2026-12-09T16:46:56Z gate: web.front pid 2841688, log reports/tunnel_gate.log
+2026-12-09T16:46:56Z gate: pid 2841688 answering 200 on 127.0.0.1:18000, forwarding to 127.0.0.1:8140
+2026-12-09T16:46:56Z gate watchdog pid 2841711 started (web.front on 127.0.0.1:18000)
+2026-12-09T16:46:56Z gate watchdog: checking 127.0.0.1:18000 every 5s, restart after 2 consecutive misses
+2026-12-09T16:46:56Z incarnation 1: starting cloudflared: /tmp/cloudflared tunnel --url http://127.0.0.1:18000 --no-autoupdate --protocol http2
+2026-12-09T16:46:56Z incarnation 1: cloudflared pid 2841717, log reports/tunnel_supervisor.d/inc-1.log, pid file reports/tunnel.pid
+2026-12-09T16:47:00Z incarnation 1: url https://auction-russia-accompanying-with.trycloudflare.com recorded in reports/tunnel_url.txt
+
+## 5. wrong-token POST /extract at the gate, origin and gate counters around it
+  origin before  rchar: 3927792
+  origin before  wchar: 21926
+  origin before  read_bytes: 86016
+  origin before  write_bytes: 32768
+  gate   before  rchar: 3414113
+  gate   before  wchar: 61
+  gate   before  read_bytes: 0
+  gate   before  write_bytes: 8192
+token=wrong port=18000 body_bytes=618496
+elapsed=0.005s response_bytes=209
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+Content-Length: 66
+WWW-Authenticate: Bearer realm="/extract"
+Connection: close
+BODY 66 bytes b'{"error": "unauthorized", "message": "a bearer token is required"}'
+{"token": "wrong", "port": 18000, "elapsed": 0.005, "body_bytes": 618496, "response_bytes": 209}
+probe exit=0
+  origin after   rchar: 3927792
+  origin after   wchar: 21926
+  origin after   read_bytes: 86016
+  origin after   write_bytes: 32768
+  gate   after   rchar: 3414113
+  gate   after   wchar: 61
+  gate   after   read_bytes: 0
+  gate   after   write_bytes: 8192
+--- deltas ---
+Traceback (most recent call last):
+  File "<stdin>", line 10, in <module>
+  File "<stdin>", line 7, in delta
+  File "<stdin>", line 7, in <genexpr>
+KeyError: 'rchar'
+
+## 6. right-token control: the same body reaches the origin through the gate
+  origin before  rchar: 3927792
+  origin before  wchar: 21926
+  origin before  read_bytes: 86016
+  origin before  write_bytes: 32768
+--right needs EC8A_EXTRACT_TOKEN in the environment
+probe exit=1
+  origin after   rchar: 3927792
+  origin after   wchar: 21926
+  origin after   read_bytes: 86016
+  origin after   write_bytes: 32768
+Traceback (most recent call last):
+  File "<stdin>", line 5, in <module>
+  File "<stdin>", line 5, in <genexpr>
+KeyError: 'rchar'
+
+## 7. plain status
+2026-12-09T16:47:01Z supervisor pid 2841654 running
+2026-12-09T16:47:01Z cloudflared pid 2841717 running
+2026-12-09T16:47:01Z url    https://auction-russia-accompanying-with.trycloudflare.com
+2026-12-09T16:47:01Z origin 127.0.0.1:18000 http 200, gate pid 2841688 running, supervise 0, gate supervise 1
+2026-12-09T16:47:03Z upstream 127.0.0.1:8140 http 200, waitress pid 2809567 running (not supervised)
+2026-12-09T16:47:03Z last   2	2809885	https://ours-street-performs-wayne.trycloudflare.com	2026-12-09T16:11:39Z	2026-12-09T16:46:54Z	143	terminated by signal 15; cloudflared log: 2026-12-09T16:46:54Z INF Initiating graceful shutdown due to signal terminated ...
+
+## 8. plain stop, then plain start: the same defaults, no variable set
+2026-12-09T16:47:03Z TERM to supervisor pid 2841654
+2026-12-09T16:47:04Z supervisor pid 2841654 gone after 1s, exit status 0
+2026-12-09T16:47:04Z gate: TERM to web.front pid 2841688 (stop)
+2026-12-09T16:47:05Z gate: web.front pid 2841688 gone
+2026-12-09T16:47:05Z gate pid 2841688 gone
+2026-12-09T16:47:05Z supervisor pid 2842680 recorded in reports/tunnel_supervisor.pid
+2026-12-09T16:47:19Z supervisor exited before publishing a URL (status 2); last log lines:
+2026-12-09T16:47:13Z restart 2 of 5 in 3s, because pid 2842905 exited before publishing a URL, exited with status 1; cloudflared log: quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed; origin 127.0.0.1:18000 http 200
+2026-12-09T16:47:16Z incarnation 3: starting cloudflared: /tmp/cloudflared tunnel --url http://127.0.0.1:18000 --no-autoupdate --protocol http2
+2026-12-09T16:47:16Z incarnation 3: cloudflared pid 2843094, log reports/tunnel_supervisor.d/inc-3.log, pid file reports/tunnel.pid
+2026-12-09T16:47:17Z incarnation 3: pid 2843094 exited before publishing a URL, exited with status 1; cloudflared log: quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed (exit code 1)
+2026-12-09T16:47:17Z giving up: 3 consecutive incarnations failed before publishing a URL (EC8A_MAX_FAST_FAILS=3); exits 2, no tunnel is up
+2026-12-09T16:47:18Z supervisor pid 2842680 exiting with status 2 (status also in reports/tunnel_supervisor.exit)
+start exit=1
+gate pid after plain start: 2842719: /home/liskov/work/repos/naijaocr/.venv/bin/python -m web.front --listen=127.0.0.1:18000 --upstream=127.0.0.1:8140 
+evidence/t621/run_restart.sh: line 119: /proc/2843094/cmdline: No such file or directory
+tunnel pid after plain start: 2843094: 
+cat: reports/tunnel_url.txt: No such file or directory
+url after plain start: 
+gate 127.0.0.1:18000/health http 200
+--- plain status after plain start ---
+2026-12-09T16:47:19Z supervisor pid 2842680 not running (last exit 2)
+2026-12-09T16:47:19Z cloudflared pid 2843094 not running
+2026-12-09T16:47:19Z url    none
+2026-12-09T16:47:19Z origin 127.0.0.1:18000 http 200, gate pid 2842719 running, supervise 0, gate supervise 1
+2026-12-09T16:47:20Z upstream 127.0.0.1:8140 http 200, waitress pid 2809567 running (not supervised)
+2026-12-09T16:47:20Z last   3	2843094	none	2026-12-09T16:47:16Z	2026-12-09T16:47:17Z	1	exited before publishing a URL, exited with status 1; cloudflared log: quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed

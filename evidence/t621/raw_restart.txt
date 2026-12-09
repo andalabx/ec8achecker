@@ -1,0 +1,169 @@
+# T621 raw transcript 2026-12-09T16:49:08Z host vmi3125414
+# HEAD 63aa97c371bdcb058135d0eb459d5da713bad26c
+
+## 1. before: plain status, gate pid, both /health codes
+2026-12-09T16:49:08Z supervisor pid 2847595 running
+2026-12-09T16:49:08Z cloudflared pid 2847656 running
+2026-12-09T16:49:08Z url    https://congratulations-experimental-closure-geo.trycloudflare.com
+2026-12-09T16:49:08Z origin 127.0.0.1:18000 http 200, gate pid 2847627 running, supervise 0, gate supervise 1
+2026-12-09T16:49:09Z upstream 127.0.0.1:8140 http 200, waitress pid 2809567 running (not supervised)
+2026-12-09T16:49:09Z last   1	2846785	https://julie-monitored-pci-mails.trycloudflare.com	2026-12-09T16:48:21Z	2026-12-09T16:48:27Z	143	terminated by signal 15; cloudflared log: 2026-12-09T16:48:27Z INF Initiating graceful shutdown due to signal terminated ...
+gate pid  2847627: /home/liskov/work/repos/naijaocr/.venv/bin/python -m web.front --listen=127.0.0.1:18000 --upstream=127.0.0.1:8140 
+gate cwd  /home/liskov/work/repos/naijaocr
+origin pid 2809567: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application 
+gate   127.0.0.1:18000/health http 200
+origin 127.0.0.1:8140/health http 200
+running supervisor pid 2847595 has EC8A_ORIGIN_* in its environment: 
+
+## 2. kill the gate: kill -TERM 2847627
+pid 2847627 gone
+gate 127.0.0.1:18000/health http 000 (000 = nothing listening)
+2026-12-09T16:49:14Z origin 127.0.0.1:18000 http 000, gate pid none not running, supervise 0, gate supervise 1
+2026-12-09T16:49:15Z upstream 127.0.0.1:8140 http 200, waitress pid 2809567 running (not supervised)
+the supervisor that is still running does not own the gate (it was started before this change)
+
+## 3. plain restart, no EC8A_ORIGIN_PORT and no EC8A_ORIGIN_SUPERVISE in the environment
+2026-12-09T16:49:15Z TERM to supervisor pid 2847595
+2026-12-09T16:49:16Z supervisor pid 2847595 gone after 1s, exit status 0
+2026-12-09T16:49:16Z no live gate: no pid in reports/tunnel_gate.pid and no web.front on 127.0.0.1:18000
+2026-12-09T16:49:16Z supervisor pid 2850727 recorded in reports/tunnel_supervisor.pid
+2026-12-09T16:49:21Z tunnel url https://learning-powder-transition-requesting.trycloudflare.com recorded in reports/tunnel_url.txt
+2026-12-09T16:49:21Z cloudflared pid 2850790 recorded in reports/tunnel.pid
+plain restart attempts used: 1
+
+## 4. what the restart brought up
+gate pid   2850766 (was 2847627): /home/liskov/work/repos/naijaocr/.venv/bin/python -m web.front --listen=127.0.0.1:18000 --upstream=127.0.0.1:8140 
+gate cwd   /home/liskov/work/repos/naijaocr
+tunnel pid 2850790: /tmp/cloudflared tunnel --url http://127.0.0.1:18000 --no-autoupdate --protocol http2 --loglevel info 
+url        https://learning-powder-transition-requesting.trycloudflare.com
+--- GET /health on 18000 ---
+{"commit": "ad36f741a3d21856d3553f755e50cfd6acf64060", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+gate 127.0.0.1:18000/health http 200
+--- listeners ---
+  LISTEN 0      1024                                127.0.0.1:8140       0.0.0.0:*    users:(("python",pid=2809567,fd=6))                          
+  LISTEN 0      64                                  127.0.0.1:18000      0.0.0.0:*    users:(("python",pid=2850766,fd=3))                          
+--- supervisor log, this run ---
+2026-12-09T16:48:30Z gate watchdog pid 2847650 started (web.front on 127.0.0.1:18000)
+2026-12-09T16:48:30Z gate watchdog: checking 127.0.0.1:18000 every 5s, restart after 2 consecutive misses
+2026-12-09T16:48:30Z incarnation 1: starting cloudflared: /tmp/cloudflared tunnel --url http://127.0.0.1:18000 --no-autoupdate --protocol http2
+2026-12-09T16:48:30Z incarnation 1: cloudflared pid 2847656, log reports/tunnel_supervisor.d/inc-1.log, pid file reports/tunnel.pid
+2026-12-09T16:48:35Z incarnation 1: url https://congratulations-experimental-closure-geo.trycloudflare.com recorded in reports/tunnel_url.txt
+2026-12-09T16:49:10Z gate watchdog: 127.0.0.1:18000 http 000, miss 1 of 2
+2026-12-09T16:49:15Z signal received: TERM to cloudflared pid 2847656, no restart
+2026-12-09T16:49:15Z incarnation 1: pid 2847656 terminated by signal 15; cloudflared log: 2026-12-09T16:49:15Z INF Initiating graceful shutdown due to signal terminated ... (exit code 143) after publishing https://congratulations-experimental-closure-geo.trycloudflare.com
+2026-12-09T16:49:15Z stop requested: exiting 0 after incarnation 1 without a restart
+2026-12-09T16:49:15Z supervisor pid 2847595 exiting with status 0 (status also in reports/tunnel_supervisor.exit)
+2026-12-09T16:49:16Z supervisor pid 2850727 started: 5 restarts allowed, 3s delay, child log dir reports/tunnel_supervisor.d
+2026-12-09T16:49:16Z gate 127.0.0.1:18000 answered http 000; starting web.front in front of 127.0.0.1:8140 (EC8A_GATE_SUPERVISE=1)
+2026-12-09T16:49:16Z gate: starting: /home/liskov/work/repos/naijaocr/.venv/bin/python -m web.front --listen=127.0.0.1:18000 --upstream=127.0.0.1:8140 (cwd /home/liskov/work/repos/naijaocr)
+2026-12-09T16:49:16Z gate: web.front pid 2850766, log reports/tunnel_gate.log
+2026-12-09T16:49:17Z gate: pid 2850766 answering 200 on 127.0.0.1:18000, forwarding to 127.0.0.1:8140
+2026-12-09T16:49:17Z gate watchdog pid 2850784 started (web.front on 127.0.0.1:18000)
+2026-12-09T16:49:17Z gate watchdog: checking 127.0.0.1:18000 every 5s, restart after 2 consecutive misses
+2026-12-09T16:49:17Z incarnation 1: starting cloudflared: /tmp/cloudflared tunnel --url http://127.0.0.1:18000 --no-autoupdate --protocol http2
+2026-12-09T16:49:17Z incarnation 1: cloudflared pid 2850790, log reports/tunnel_supervisor.d/inc-1.log, pid file reports/tunnel.pid
+2026-12-09T16:49:21Z incarnation 1: url https://learning-powder-transition-requesting.trycloudflare.com recorded in reports/tunnel_url.txt
+
+## 5. wrong-token POST /extract at the gate, origin and gate counters around it
+  origin before  rchar: 5164700
+  origin before  wchar: 1258834
+  origin before  read_bytes: 86016
+  origin before  write_bytes: 1269760
+  gate   before  rchar: 3414113
+  gate   before  wchar: 61
+  gate   before  read_bytes: 0
+  gate   before  write_bytes: 8192
+token=wrong port=18000 body_bytes=618496
+elapsed=0.003s response_bytes=209
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+Content-Length: 66
+WWW-Authenticate: Bearer realm="/extract"
+Connection: close
+BODY 66 bytes b'{"error": "unauthorized", "message": "a bearer token is required"}'
+{"token": "wrong", "port": 18000, "elapsed": 0.003, "body_bytes": 618496, "response_bytes": 209}
+probe exit=0
+  origin after   rchar: 5164700
+  origin after   wchar: 1258834
+  origin after   read_bytes: 86016
+  origin after   write_bytes: 1269760
+  gate   after   rchar: 3414113
+  gate   after   wchar: 61
+  gate   after   read_bytes: 0
+  gate   after   write_bytes: 8192
+--- deltas ---
+origin rchar +0  wchar +0  read_bytes +0  write_bytes +0
+gate   rchar +0  wchar +0  read_bytes +0  write_bytes +0
+PASS origin counters unchanged
+
+## 6. right-token control: the same body reaches the origin through the gate
+  origin before  rchar: 5164700
+  origin before  wchar: 1258834
+  origin before  read_bytes: 86016
+  origin before  write_bytes: 1269760
+token=right port=18000 body_bytes=618496
+elapsed=0.021s response_bytes=305
+HTTP/1.1 415 Unsupported Media Type
+Connection: close
+Content-Length: 136
+Content-Type: application/json
+Date: Wed, 09 Dec 2026 16:49:22 GMT
+Server: ec8achecker
+BODY 136 bytes b'{"error": "image_unreadable", "message": "image header cannot be parsed: not a PNG IHDR or JPEG SOFn header in the first 1048576 bytes"}'
+{"token": "right", "port": 18000, "elapsed": 0.021, "body_bytes": 618496, "response_bytes": 305}
+probe exit=0
+  origin after   rchar: 6401556
+  origin after   wchar: 2495690
+  origin after   read_bytes: 86016
+  origin after   write_bytes: 2506752
+origin rchar +1236856  wchar +1236856  read_bytes +0  write_bytes +1236992
+PASS the right token reached the origin
+
+## 7. plain status
+2026-12-09T16:49:22Z supervisor pid 2850727 running
+2026-12-09T16:49:22Z cloudflared pid 2850790 running
+2026-12-09T16:49:22Z url    https://learning-powder-transition-requesting.trycloudflare.com
+2026-12-09T16:49:22Z origin 127.0.0.1:18000 http 200, gate pid 2850766 running, supervise 0, gate supervise 1
+2026-12-09T16:49:23Z upstream 127.0.0.1:8140 http 200, waitress pid 2809567 running (not supervised)
+2026-12-09T16:49:23Z last   1	2847656	https://congratulations-experimental-closure-geo.trycloudflare.com	2026-12-09T16:48:30Z	2026-12-09T16:49:15Z	143	terminated by signal 15; cloudflared log: 2026-12-09T16:49:15Z INF Initiating graceful shutdown due to signal terminated ...
+
+## 8. plain stop, then plain start: the same defaults, no variable set
+2026-12-09T16:49:23Z TERM to supervisor pid 2850727
+2026-12-09T16:49:24Z supervisor pid 2850727 gone after 1s, exit status 0
+2026-12-09T16:49:24Z gate: TERM to web.front pid 2850766 (stop)
+2026-12-09T16:49:25Z gate: web.front pid 2850766 gone
+2026-12-09T16:49:25Z gate pid 2850766 gone
+2026-12-09T16:49:25Z supervisor pid 2851576 recorded in reports/tunnel_supervisor.pid
+2026-12-09T16:49:30Z tunnel url https://whatever-township-thousands-contains.trycloudflare.com recorded in reports/tunnel_url.txt
+2026-12-09T16:49:30Z cloudflared pid 2851635 recorded in reports/tunnel.pid
+plain start attempts used: 1
+gate pid after plain start: 2851602: /home/liskov/work/repos/naijaocr/.venv/bin/python -m web.front --listen=127.0.0.1:18000 --upstream=127.0.0.1:8140 
+tunnel pid after plain start: 2851635: /tmp/cloudflared tunnel --url http://127.0.0.1:18000 --no-autoupdate --protocol http2 --loglevel info 
+url after plain start: https://whatever-township-thousands-contains.trycloudflare.com
+gate 127.0.0.1:18000/health http 200
+--- plain status after plain start ---
+2026-12-09T16:49:30Z supervisor pid 2851576 running
+2026-12-09T16:49:30Z cloudflared pid 2851635 running
+2026-12-09T16:49:30Z url    https://whatever-township-thousands-contains.trycloudflare.com
+2026-12-09T16:49:30Z origin 127.0.0.1:18000 http 200, gate pid 2851602 running, supervise 0, gate supervise 1
+2026-12-09T16:49:32Z upstream 127.0.0.1:8140 http 200, waitress pid 2809567 running (not supervised)
+2026-12-09T16:49:32Z last   1	2850790	https://learning-powder-transition-requesting.trycloudflare.com	2026-12-09T16:49:17Z	2026-12-09T16:49:23Z	143	terminated by signal 15; cloudflared log: 2026-12-09T16:49:23Z INF Initiating graceful shutdown due to signal terminated ...
+
+## 9. the watchdog on its own: kill the gate again, run nothing, wait
+kill -TERM 2851602
+gate 127.0.0.1:18000/health http 000 right after the kill
+seconds waited: 10
+gate pid now 2852437 (was 2851602)
+gate cmdline: /home/liskov/work/repos/naijaocr/.venv/bin/python -m web.front --listen=127.0.0.1:18000 --upstream=127.0.0.1:8140 
+gate 127.0.0.1:18000/health http 200
+tunnel pid 2851635 unchanged: /tmp/cloudflared tunnel --url http://127.0.0.1:18000 --no-autoupdate --protocol http2 --loglevel info 
+url https://whatever-township-thousands-contains.trycloudflare.com
+--- supervisor log, last 8 lines ---
+2026-12-09T16:49:26Z incarnation 1: cloudflared pid 2851635, log reports/tunnel_supervisor.d/inc-1.log, pid file reports/tunnel.pid
+2026-12-09T16:49:30Z incarnation 1: url https://whatever-township-thousands-contains.trycloudflare.com recorded in reports/tunnel_url.txt
+2026-12-09T16:49:36Z gate watchdog: 127.0.0.1:18000 http 000, miss 1 of 2
+2026-12-09T16:49:41Z gate watchdog: 127.0.0.1:18000 http 000, miss 2 of 2
+2026-12-09T16:49:41Z gate watchdog: gate pid 2851602 is not answering while cloudflared is up (the URL serves 502); restarting the gate
+2026-12-09T16:49:41Z gate: starting: /home/liskov/work/repos/naijaocr/.venv/bin/python -m web.front --listen=127.0.0.1:18000 --upstream=127.0.0.1:8140 (cwd /home/liskov/work/repos/naijaocr)
+2026-12-09T16:49:41Z gate: web.front pid 2852437, log reports/tunnel_gate.log
+2026-12-09T16:49:41Z gate: pid 2852437 answering 200 on 127.0.0.1:18000, forwarding to 127.0.0.1:8140

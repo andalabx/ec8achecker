@@ -1,0 +1,4 @@
+rchar: 5164700
+wchar: 1258834
+read_bytes: 86016
+write_bytes: 1269760

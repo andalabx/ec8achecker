@@ -1,0 +1,29 @@
+# T621 final state 2026-12-09T16:54:26Z
+supervisor pid 2851576: bash /home/liskov/work/repos/naijaocr/scripts/tunnel_supervisor.sh run 
+EC8A_ORIGIN_PORT entries in /proc/2851576/environ: 0
+EC8A_ORIGIN_SUPERVISE entries: 0
+its child gate: /home/liskov/work/repos/naijaocr/.venv/bin/python -m web.front --listen=127.0.0.1:18000 --upstream=127.0.0.1:8140 
+its child cloudflared: /tmp/cloudflared tunnel --url http://127.0.0.1:18000 --no-autoupdate --protocol http2 --loglevel info 
+listeners:
+  LISTEN 0      1024                                127.0.0.1:8140       0.0.0.0:*    users:(("python",pid=2809567,fd=6))                          
+  LISTEN 0      64                                  127.0.0.1:18000      0.0.0.0:*    users:(("python",pid=2852437,fd=3))                          
+loopback /health on the gate:
+{"commit": "ad36f741a3d21856d3553f755e50cfd6acf64060", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+  gate 127.0.0.1:18000/health http 200
+public /health (bypassing this host's cached negative DNS answer with DoH):
+  https://earned-mystery-handbags-string.trycloudflare.com/health http 200 via 104.16.230.132
+public wrong-token refusal is the gate's: same probe over the public URL:
+  (not run over the public URL; the loopback refusal is what section 5 measures, and the public hop buffers the request as T617 showed)
+
+## plain status
+2026-12-09T16:54:27Z supervisor pid 2851576 running
+2026-12-09T16:54:27Z cloudflared pid 2855779 running
+2026-12-09T16:54:27Z url    https://earned-mystery-handbags-string.trycloudflare.com
+2026-12-09T16:54:27Z origin 127.0.0.1:18000 http 200, gate pid 2852437 running, supervise 0, gate supervise 1
+2026-12-09T16:54:28Z upstream 127.0.0.1:8140 http 200, waitress pid 2809567 running (not supervised)
+2026-12-09T16:54:28Z last   2	2855665	none	2026-12-09T16:52:09Z	2026-12-09T16:52:12Z	1	exited before publishing a URL, exited with status 1; cloudflared log: quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed
+
+## the last incarnation row
+# run 2026-12-09T16:49:25Z supervisor 2851576 max_restarts 5 origin 127.0.0.1:18000
+1	2851635	https://whatever-township-thousands-contains.trycloudflare.com	2026-12-09T16:49:26Z	2026-12-09T16:52:06Z	0	exited with status 0; cloudflared log: 2026-12-09T16:52:06Z INF Initiating graceful shutdown due to signal terminated ...
+2	2855665	none	2026-12-09T16:52:09Z	2026-12-09T16:52:12Z	1	exited before publishing a URL, exited with status 1; cloudflared log: quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed

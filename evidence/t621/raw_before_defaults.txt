@@ -1,0 +1,4 @@
+# T621: the defaults at HEAD before this change (git show HEAD:scripts/tunnel_supervisor.sh)
+61:ORIGIN_PORT=${EC8A_ORIGIN_PORT:-8140}
+66:ORIGIN_SUPERVISE=${EC8A_ORIGIN_SUPERVISE:-1}
+593:    say "origin 127.0.0.1:$ORIGIN_PORT http $ocode, waitress $origin_state, supervise $ORIGIN_SUPERVISE"
