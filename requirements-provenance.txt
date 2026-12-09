@@ -1,0 +1,13 @@
+# Runtime dependencies of the provenance layer and the one-page evidence bundle.
+#
+# The package is not imported by the reader or the HTTP route, so it has its own
+# requirement set rather than being added to requirements.txt. Install it where the
+# provenance CLI, the tamper suite or the bundle is used:
+#
+#     python3.12 -m pip install -r requirements-provenance.txt
+#
+# numpy is optional. When present it makes the perceptual hash about ten times faster;
+# the pure-Python path produces the same hash and a parity test pins that.
+Pillow>=10,<14
+reportlab>=4,<6
+pypdf>=5,<9
