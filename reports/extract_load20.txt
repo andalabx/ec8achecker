@@ -1,0 +1,95 @@
+T436 — 20 sequential POST /extract requests through the production entry point
+==============================================================================
+
+generated            2026-12-09T00:21:12+00:00
+repo                 /home/liskov/work/repos/naijaocr
+git HEAD             cc0737c
+git branch           t432-wsgi-entry
+interpreter (client) /usr/bin/python3.12  3.12.3
+interpreter (server) python3.12
+server command       scripts/serve_prod.sh 127.0.0.1 18431
+listen               http://127.0.0.1:18431/extract
+
+server startup output (from the script itself, before the first request):
+    stderr: server: wsgiref (gunicorn and waitress are not importable under python3.12)
+    stderr: command: HOST=127.0.0.1 PORT=18431 python3.12 -m web.wsgi
+    stdout: wsgiref 127.0.0.1:18431 POST /extract
+
+The server's own access log is checked against the client's readings: each logged
+status and body size is matched, in order, to the request the client sent.
+    access-log lines       20
+    parsed and compared    20
+    matching the client    20 of 20
+
+Request plan: 20 requests, one connection each, sequential. Odd requests post
+`fixtures/sample_sheet_stub.png`; even requests rotate the three
+`fixtures/hostile/` fixtures in the order: png_20000x20000_header.png, jpeg_30000x30000_header.jpg, png_ihdr_1x1_bomb_idat.png.
+
+ n  fixture                       kind        up B status        ms  resp B  key
+--------------------------------------------------------------------------------------------
+ 1  sample_sheet_stub.png         valid       7154    200    25.363    1122  ok
+ 2  png_20000x20000_header.png    hostile      213    413     4.982     212  image_too_large
+ 3  sample_sheet_stub.png         valid       7154    200     6.100    1122  ok
+ 4  jpeg_30000x30000_header.jpg   hostile      272    413     3.421     303  image_too_large
+ 5  sample_sheet_stub.png         valid       7154    200    11.836    1122  ok
+ 6  png_ihdr_1x1_bomb_idat.png    hostile   388500    200     6.944    1122  ok
+ 7  sample_sheet_stub.png         valid       7154    200     4.519    1122  ok
+ 8  png_20000x20000_header.png    hostile      213    413     3.215     212  image_too_large
+ 9  sample_sheet_stub.png         valid       7154    200     4.426    1122  ok
+10  jpeg_30000x30000_header.jpg   hostile      272    413     4.767     303  image_too_large
+11  sample_sheet_stub.png         valid       7154    200     8.750    1122  ok
+12  png_ihdr_1x1_bomb_idat.png    hostile   388500    200    13.226    1122  ok
+13  sample_sheet_stub.png         valid       7154    200    13.613    1122  ok
+14  png_20000x20000_header.png    hostile      213    413     3.379     212  image_too_large
+15  sample_sheet_stub.png         valid       7154    200     6.654    1122  ok
+16  jpeg_30000x30000_header.jpg   hostile      272    413     7.116     303  image_too_large
+17  sample_sheet_stub.png         valid       7154    200     7.195    1122  ok
+18  png_ihdr_1x1_bomb_idat.png    hostile   388500    200     8.053    1122  ok
+19  sample_sheet_stub.png         valid       7154    200     5.603    1122  ok
+20  png_20000x20000_header.png    hostile      213    413     4.164     212  image_too_large
+
+Summary
+------------------------------------------------------------------------------
+requests                 20
+2xx                      13
+non-2xx                  7
+    image_too_large        7
+hostile requests         10
+  refused (4xx)          7
+  admitted (2xx)         3: png_ihdr_1x1_bomb_idat.png
+sum of the 20 latencies  153.3 ms; one client, so 130.4 req/s serial, not a throughput figure
+
+latency p50              6.100 ms  (nearest-rank)
+latency p95              13.613 ms  (nearest-rank)
+latency min / mean / max 3.215 / 7.666 / 25.363 ms
+
+peak RSS (VmHWM)         27860 kB  (27.2 MiB)
+  samples taken          8 at 20 ms during the run
+  VmHWM at shutdown      27860 kB
+  VmRSS at shutdown      27860 kB
+
+server exit code         -15 (SIGTERM after the last response)
+temp dir scanned         /home/liskov/.hermes/cache/scratch, /tmp
+naijaocr-upload-* before 0
+naijaocr-upload-* after  0
+  seen mid-request       8 distinct upload file(s)
+    /home/liskov/.hermes/cache/scratch/naijaocr-upload-ndussfey.img
+    /home/liskov/.hermes/cache/scratch/naijaocr-upload-zra5dpkp.img
+    /home/liskov/.hermes/cache/scratch/naijaocr-upload-p5plwtug.img
+temp file left behind    no (the route's temp file was observed during the
+                         run and is gone at the end, so the check is live)
+
+What this does not prove
+------------------------------------------------------------------------------
+- One client, one connection per request, no concurrency, no keep-alive, no TLS,
+  no supervisor and no restart. Sequential latency says nothing about throughput
+  under parallel load.
+- The server is the one the script's own line names above; on this host that is
+  the wsgiref fallback unless gunicorn or waitress is importable. wsgiref is one
+  process, one request at a time, HTTP/1.0, so these numbers belong to it.
+- The extractor behind the route reads no pixels: a 200 means the upload was
+  framed, bounded and passed the contract, not that a sheet was read. The 1x1
+  bomb fixture is admitted by design (T377) and its 200 is pinned, not new.
+- Peak RSS is one process's lifetime high-water mark, not a memory profile and
+  not a per-request figure.
+
