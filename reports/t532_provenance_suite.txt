@@ -1,0 +1,82 @@
+T532 EC8AChecker: provenance module and evidence bundle, test run
+==================================================================
+
+Date (UTC): 2026-12-09T08:42:16Z
+Commit: 77080be701d2d281df208c78f448ec61c8f05ffe
+Branch: t532-provenance-bundle
+Base: edda3d3ee3c845ee00a4414fb71a355417229707 (t521-smoke-matrix)
+
+Environment
+-----------
+python3.12 3.12.3 13.0.0 5.1.2 7.2.0
+        fields: python, Pillow, reportlab, pypdf
+exiftool 12.76 (system binary, used only when present)
+pytest 9.2.0, installed for this run with
+  python3.12 -m pip install --target <scratch>/t532-pytest 'pytest>=8,<10'
+The three system packages above are in python3.12's site-packages.
+
+File set under test (sha256, bytes, path)
+-----------------------------------------
+883ceccffd6c42ff74343195479985657bdcd97bf85ad0d42f4039af87c423a9      563  naijaocr_prov/__init__.py
+048fbf76a6870fa35765fe37c4f840df213179cadf5fb16eabaadbe57deed577       91  naijaocr_prov/__main__.py
+a56cf85c59b640fc371a1859e2879eb83d1f9eb6597809672ed1d700c88ad407    12108  naijaocr_prov/bundle.py
+9c84f7fe38d1e81538b270c4699a682787499057105c19375934021730436748     2921  naijaocr_prov/cli.py
+8c567fe37bb299dbd05c46c80bbbc4fb61a3f6aa5f261aa30209c5c98dcb3a79    29466  naijaocr_prov/provenance.py
+44e4c0535217a4754409a80cecc553b75a3c159c4f899f16fe16f3874fe78965     9499  tests/fixtures.py
+e4a00f0a09cc0929b358ce0ff725badb74acc4a491094ee7b4307b4a9c8bf289    17762  tests/test_provenance_tamper.py
+79641434b5d632f80238ce3fc01ec2d55f6d8ec0eef44eab551325cc722b7d42       66  tests/__init__.py
+3d47a8a6e6a490e0cecf53470bc66792f5a8a0f61f427d722f8fb801eae60961      578  requirements-provenance.txt
+
+1. Standard-library suite, the repository's own target
+------------------------------------------------------
+$ make check PYTHON=python3.12
+make_check_exit=0
+.......
+----------------------------------------------------------------------
+Ran 64 tests in 23.024s
+
+OK
+
+2. pytest
+---------
+$ PYTHONPATH=<pytest-target> python3.12 -m pytest -q
+pytest_exit=0
+................................................................                                                        [100%]
+=============================== warnings summary ===============================
+tests/test_provenance_tamper.py: 47 warnings
+  <repo>/naijaocr_prov/provenance.py:197: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    px = list(img.getdata())
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+64 passed, 47 warnings, 25 subtests passed in 24.07s
+
+3. unittest discovery
+---------------------
+$ python3.12 -m unittest discover -s tests
+discover_exit=0
+........
+----------------------------------------------------------------------
+Ran 64 tests in 26.560s
+
+OK
+
+4. CLI end to end, at the same commit
+-------------------------------------
+Command 1: python3.12 -m naijaocr_prov ingest cli/sheet.jpg --log cli/first_seen.jsonl --sheet-id 024-13-04-006
+exit 0. first_seen=True index=0 sha256=87dab02021a5c9e988e1cc11aa7ed0e3b1daf29bf1b667924b0e1d666e3a330d
+entry_hash=ccd7105cb8d1346624532a11aa1b88b0fe14824017e90f1b201731eb51fc8045
+prev_hash=0000000000000000000000000000000000000000000000000000000000000000
+field_crop_sha256=8ed2fa9a461a70ebc775e07d9fbad315c349fffaa8134045fb3864749ccf2516
+
+Command 2: python3.12 -m naijaocr_prov verify cli/first_seen.jsonl --expect-head 0:ccd7105cb8d1346624532a11aa1b88b0fe14824017e90f1b201731eb51fc8045
+exit 0. json: ok=true entries=1 head=[0, 'ccd7105cb8d1346624532a11aa1b88b0fe14824017e90f1b201731eb51fc8045'] errors=[]
+
+Command 3: python3.12 -m naijaocr_prov match cli/first_seen.jsonl cli/sheet.jpg --sheet-id 024-13-04-006
+exit 0. json: decision=duplicate kind=exact_bytes sheet_id_check=match field_crop_check=match distance=0
+
+Command 4: python3.12 -m naijaocr_prov bundle cli/first_seen.jsonl cli/sheet.jpg cli/bundle.pdf
+exit 0. json: pages=1 bytes=51212 sha256=ed1f2af5cd1b1cbbd5d0c4920d516ffaa829ae83b4ec711804283880182bc22c has_limit_statement=true has_sha256=true
+
+The bundle is one page, carries the fixed limit statement and the SHA-256 label, and reads
+back through pypdf. The verify command exits 0 only against the head hash written by the
+ingest command in the same directory.
