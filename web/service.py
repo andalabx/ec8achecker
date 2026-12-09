@@ -38,6 +38,12 @@ whose bytes carry no parseable PNG `IHDR` or JPEG `SOFn` is refused with 415 and
 The upload body limit's 413 uses a different key, `too_large`, so a client can tell them
 apart.
 
+`GET /health` is the readiness probe and the only other route: 200 with the commit this
+process serves and the two request limits this module enforces, as JSON. The commit is read
+once at import from the environment or the checkout, so the probe answers what a deploy needs
+to tell one release from the next. It takes no body and touches no file per request. Every
+other path is still 404, and a method a route does not take is still its own 405.
+
 Standard library only in this module. The route is a plain WSGI callable, the multipart
 framing is scanned here, and `wsgiref.simple_server` is the development server. The only
 runtime dependency of the tree is `jsonschema`, for the record contract; the reader parses the
@@ -65,6 +71,7 @@ from reader import extract as reader_extract
 from reader import stub_extract
 
 ROUTE = "/extract"
+HEALTH_ROUTE = "/health"
 FIELD = "image"
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 READ_CHUNK_BYTES = 64 * 1024
@@ -73,6 +80,97 @@ READ_CHUNK_BYTES = 64 * 1024
 # can frame, so the body is refused with 413 `too_large` rather than buffered further. It
 # is a ceiling on the bytes of the block as they are counted, not on a read buffer.
 MAX_PART_HEADER_BYTES = 64 * 1024
+
+# The commit `/health` reports. A release installed without its `.git` directory has no other
+# source, so the unit can state the sha it deployed; unset, the sha is read once at import
+# from the checkout this module was imported out of.
+COMMIT_ENV = "EC8A_COMMIT_SHA"
+UNKNOWN_COMMIT = "unknown"
+
+
+def _git_dir(start):
+    """The `.git` directory of the checkout `start` sits in, or None.
+
+    `start` is this module's own directory and the checkout's `.git` is at the repository
+    root, so this walks up a few levels and stops at the filesystem root. A `.git` that is a
+    file belongs to a worktree or a submodule and names the real directory on its first line.
+    """
+    current = os.path.abspath(start)
+    for _ in range(4):
+        entry = os.path.join(current, ".git")
+        if os.path.isdir(entry):
+            return entry
+        if os.path.isfile(entry):
+            with open(entry, encoding="utf-8", errors="replace") as handle:
+                first = handle.readline().strip()
+            if not first.startswith("gitdir:"):
+                return None
+            target = first[len("gitdir:") :].strip()
+            if not os.path.isabs(target):
+                target = os.path.join(current, target)
+            return target if os.path.isdir(target) else None
+        parent = os.path.dirname(current)
+        if parent == current:
+            return None
+        current = parent
+    return None
+
+
+def _ref_sha(git_dir, ref):
+    """The sha a ref names: its own file first, then the `packed-refs` file."""
+    path = os.path.join(git_dir, *ref.split("/"))
+    if os.path.isfile(path):
+        with open(path, encoding="ascii", errors="replace") as handle:
+            return handle.readline().strip() or None
+    packed = os.path.join(git_dir, "packed-refs")
+    if os.path.isfile(packed):
+        with open(packed, encoding="ascii", errors="replace") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line or line.startswith(("#", "^")):
+                    continue
+                sha, _, name = line.partition(" ")
+                if name.strip() == ref:
+                    return sha
+    return None
+
+
+def serving_commit():
+    """The commit this process is serving, resolved once when the module is imported.
+
+    `EC8A_COMMIT_SHA` wins when it is set, because an install without git metadata has no
+    other source. Otherwise `.git/HEAD` of this checkout is read, with the ref resolved by
+    its own file or by `packed-refs`, which covers a detached `git checkout <sha>` and a
+    branch tip alike. Anything unreadable is `"unknown"`: a probe that answers with a guess
+    is worse than one that says it does not know.
+    """
+    declared = os.environ.get(COMMIT_ENV, "").strip()
+    if declared:
+        return declared
+    try:
+        git_dir = _git_dir(os.path.dirname(os.path.abspath(__file__)))
+        if git_dir is None:
+            return UNKNOWN_COMMIT
+        with open(os.path.join(git_dir, "HEAD"), encoding="ascii", errors="replace") as handle:
+            head = handle.readline().strip()
+        if head.startswith("ref:"):
+            head = _ref_sha(git_dir, head[len("ref:") :].strip()) or ""
+    except OSError:
+        return UNKNOWN_COMMIT
+    return head or UNKNOWN_COMMIT
+
+
+SERVING_COMMIT = serving_commit()
+
+
+def _health_payload():
+    """What the probe reports: the serving commit and both limits this module enforces."""
+    return {
+        "status": "ok",
+        "commit": SERVING_COMMIT,
+        "max_upload_bytes": MAX_UPLOAD_BYTES,
+        "max_part_header_bytes": MAX_PART_HEADER_BYTES,
+    }
 
 
 def _json_response(start_response, status, payload, extra_headers=()):
@@ -464,10 +562,26 @@ def make_app(*, extractor=stub_extract):
     """Build the WSGI app. `extractor` is the reader's own seam, passed straight through."""
 
     def app(environ, start_response):
-        if environ.get("PATH_INFO", "") != ROUTE:
+        path = environ.get("PATH_INFO", "")
+        method = environ.get("REQUEST_METHOD", "").upper()
+
+        # The readiness probe answers before anything reads a body: it takes none, so a
+        # worker answers it while an upload is in flight. GET only, and a method it does
+        # not take is its own 405 rather than the extract route's.
+        if path == HEALTH_ROUTE:
+            if method != "GET":
+                return _error(
+                    start_response,
+                    "405 Method Not Allowed",
+                    "method_not_allowed",
+                    f"{HEALTH_ROUTE} accepts GET only",
+                    extra_headers=[("Allow", "GET")],
+                )
+            return _json_response(start_response, "200 OK", _health_payload())
+
+        if path != ROUTE:
             return _error(start_response, "404 Not Found", "not_found", "no such route")
 
-        method = environ.get("REQUEST_METHOD", "").upper()
         if method != "POST":
             return _error(
                 start_response,

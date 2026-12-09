@@ -5,14 +5,16 @@ renders the record.
 
 ## What is here
 
-One route, in `web/service.py`: `POST /extract`. A `multipart/form-data` body with one file
-part named `image` goes in, the bytes are written to a temporary file, the path goes to
-`reader.extract`, and the record comes back as the JSON response body. The body is the record
-itself, so what a client receives is what `schema/record.schema.json` describes.
+One route, in `web/service.py`: `POST /extract`, plus the readiness probe `GET /health`. A
+`multipart/form-data` body with one file part named `image` goes in, the bytes are written to a
+temporary file, the path goes to `reader.extract`, and the record comes back as the JSON
+response body. The body is the record itself, so what a client receives is what
+`schema/record.schema.json` describes.
 
     python3.12 -m web.service                                  # serves on 127.0.0.1:8000
     curl -sS -X POST -F image=@fixtures/sample_sheet_stub.png \
          http://127.0.0.1:8000/extract
+    curl -sS http://127.0.0.1:8000/health
 
 Responses: `200` with the record; `422` when the record the extractor produced breaks the
 contract, carrying `error`, `field` naming the offending property (for a missing required
@@ -28,7 +30,15 @@ that part is empty; `415` when the body is not multipart; `411` when `Content-Le
 absent or not a number and the server has not signalled a terminated stream; `413` with
 `error: "too_large"` when a declared length is below 1 or over 20 MiB, when the bytes
 that arrive pass 20 MiB, or when one part's header block passes `MAX_PART_HEADER_BYTES`
-(64 KiB); `405` for a method other than POST; `404` for any other path.
+(64 KiB); `405` for a method a route does not take, with `Allow` naming the one it does; `404`
+for a path that is neither route.
+
+`GET /health` is the readiness probe. It answers `200` with `commit`, `max_upload_bytes`,
+`max_part_header_bytes` and `status: "ok"`, and it reads no body, so it answers while an upload
+is in flight. `commit` is the sha this process is serving: `EC8A_COMMIT_SHA` when the unit sets
+it, otherwise `.git/HEAD` of the checkout the module was imported from, and `"unknown"` when
+neither is readable. `POST /health` is `405` with `Allow: GET`; it is not the extract route and
+never reaches the reader.
 
 The two 413s are different keys on purpose: `too_large` is about the request, `image_too_large`
 is about the image the header describes. `image_unreadable` is the 415: the bytes carry no

@@ -46,6 +46,12 @@ buffer to the cap before each 64 KiB fill and a block that arrives with its term
 the second fill never met the comparison — is refused with the 413 `too_large` the route
 documents for a request that is too large, not carried into a 200.
 
+A fifth group is the readiness probe (T464). Twentieth, `GET /health` answers 200 with the
+commit this tree serves and both request limits as `web/service.py` defines them, so a deploy
+can tell one release from the next without reading a log. Twenty-first, `POST /health` is the
+health route's own 405 with `Allow: GET` and never reaches the extractor, and a path that is
+neither route is still the 404 it was before the probe existed.
+
 Runnable with `python -m pytest` or `python -m unittest discover -s tests`.
 """
 
@@ -55,6 +61,7 @@ import hashlib
 import http.client
 import json
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -682,6 +689,98 @@ class PartHeaderBoundTest(unittest.TestCase):
         self.assertEqual({"error", "message"}, set(payload))
         self.assertIn(str(web_service.MAX_PART_HEADER_BYTES), payload["message"])
         self.assertNotIn("fields", payload)
+
+
+class HealthRouteTest(unittest.TestCase):
+    """The readiness probe: one GET, three keys, and no way into the extract route.
+
+    A deploy had no way to ask a running worker which release it is: the app served one path
+    and named no commit. `GET /health` answers that question and reports the two request
+    limits `web/service.py` enforces, so a probe reads what the process believes its limits
+    are rather than what the host's flags say they should be. The answer is read over a real
+    socket, because the claim is about what an HTTP client sees.
+    """
+
+    KEYS = ("commit", "max_upload_bytes", "max_part_header_bytes")
+
+    def call(self, path, *, method="GET", body=None, content_type=None,
+             extractor=stub_extract):
+        """One request over a real socket; returns (status, JSON body, headers)."""
+
+        def send(port):
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{port}{path}", data=body, method=method
+            )
+            if content_type:
+                request.add_header("Content-Type", content_type)
+            try:
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    return response.status, json.loads(response.read()), dict(response.headers)
+            except urllib.error.HTTPError as error:
+                return error.code, json.loads(error.read()), dict(error.headers)
+
+        return serve_once(make_app(extractor=extractor), send)
+
+    def git_head(self):
+        """The sha `git rev-parse HEAD` reports for this checkout, or None without git."""
+        try:
+            run = subprocess.run(
+                ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        sha = run.stdout.strip()
+        return sha if run.returncode == 0 and sha else None
+
+    def test_health_reports_the_commit_and_both_limits(self):
+        status, body, headers = self.call("/health")
+
+        self.assertEqual(200, status)
+        self.assertEqual("application/json", headers.get("Content-Type"))
+        for key in self.KEYS:
+            self.assertIn(key, body)
+        # The limits are the module's own constants, which are the numbers its refusals
+        # quote, so a probe cannot report a cap the route does not enforce.
+        self.assertEqual(MAX_UPLOAD_BYTES, body["max_upload_bytes"])
+        self.assertEqual(web_service.MAX_PART_HEADER_BYTES, body["max_part_header_bytes"])
+        # The sha is this checkout's HEAD, not a placeholder the probe always prints.
+        head = self.git_head()
+        if head is None:
+            self.assertTrue(body["commit"], "commit is empty")
+        else:
+            self.assertEqual(head, body["commit"])
+
+    def test_post_health_is_not_the_extract_route(self):
+        seen = []
+
+        def noting_extractor(image_path):
+            seen.append(image_path)
+            return FIXTURE_RECORD
+
+        status, body, headers = self.call(
+            "/health",
+            method="POST",
+            body=multipart_body("image", "sheet.png", IMAGE_PATH.read_bytes()),
+            content_type=f"multipart/form-data; boundary={BOUNDARY}",
+            extractor=noting_extractor,
+        )
+
+        # A valid multipart body to /extract answers 200 with the record. Here it is the
+        # health route's own 405, and the extractor was never reached.
+        self.assertEqual(405, status)
+        self.assertEqual("method_not_allowed", body["error"])
+        self.assertEqual("GET", headers.get("Allow"))
+        self.assertIn("/health", body["message"])
+        self.assertNotIn("sheet_id", body)
+        self.assertEqual([], seen)
+
+        # Every other path keeps the 404 it had: adding the probe moved no other route.
+        status, body, _ = self.call("/healthz")
+        self.assertEqual(404, status)
+        self.assertEqual("not_found", body["error"])
 
 
 if __name__ == "__main__":

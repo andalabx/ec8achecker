@@ -1,0 +1,39 @@
+python3 -m unittest tests/test_record_schema.py tests/test_reader_extract.py tests/test_image_budget.py tests/test_hostile_fixtures.py tests/test_web_http.py tests/test_web_error_keys.py tests/test_wsgi_entry.py
+............127.0.0.1 - - [09/Dec/2026 03:57:06] "POST /extract HTTP/1.1" 413 212
+.127.0.0.1 - - [09/Dec/2026 03:57:06] "POST /extract HTTP/1.1" 413 212
+127.0.0.1 - - [09/Dec/2026 03:57:06] "POST /extract HTTP/1.1" 413 303
+127.0.0.1 - - [09/Dec/2026 03:57:06] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [09/Dec/2026 03:57:07] "POST /extract HTTP/1.1" 400 89
+.127.0.0.1 - - [09/Dec/2026 03:57:07] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [09/Dec/2026 03:57:08] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [09/Dec/2026 03:57:08] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [09/Dec/2026 03:57:08] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [09/Dec/2026 03:57:09] "POST /extract HTTP/1.1" 400 89
+....127.0.0.1 - - [09/Dec/2026 03:57:09] "POST /extract HTTP/1.1" 413 82
+.127.0.0.1 - - [09/Dec/2026 03:57:10] "POST /extract HTTP/1.1" 422 116
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 422: 'Unprocessable Content'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+.127.0.0.1 - - [09/Dec/2026 03:57:10] "POST /extract HTTP/1.1" 422 164
+.127.0.0.1 - - [09/Dec/2026 03:57:11] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [09/Dec/2026 03:57:11] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [09/Dec/2026 03:57:12] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [09/Dec/2026 03:57:12] "POST /extract HTTP/1.1" 413 81
+.127.0.0.1 - - [09/Dec/2026 03:57:12] "GET /health HTTP/1.1" 200 132
+.127.0.0.1 - - [09/Dec/2026 03:57:12] "POST /health HTTP/1.1" 405 70
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 405: 'Method Not Allowed'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+127.0.0.1 - - [09/Dec/2026 03:57:12] "GET /healthz HTTP/1.1" 404 50
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 404: 'Not Found'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+.127.0.0.1 - - [09/Dec/2026 03:57:13] "POST /extract HTTP/1.1" 413 84
+.......127.0.0.1 - - [09/Dec/2026 03:57:13] "POST /extract HTTP/1.1" 422 164
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 422: 'Unprocessable Content'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+.127.0.0.1 - - [09/Dec/2026 03:57:13] "POST /extract HTTP/1.1" 422 116
+.127.0.0.1 - - [09/Dec/2026 03:57:14] "POST /extract HTTP/1.1" 422 145
+.127.0.0.1 - - [09/Dec/2026 03:57:14] "POST /extract HTTP/1.1" 422 150
+..
+----------------------------------------------------------------------
+Ran 40 tests in 7.984s
+
+OK

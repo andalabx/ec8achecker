@@ -1,0 +1,18 @@
+T464 where /health gets the commit sha
+utc: 2026-12-09T02:56:24Z
+head: ed865d7eff6d7c8e1ef0bb837dcac3f181cf820e  branch: t461-idle-bound
+
+1. branch tip (HEAD is "ref: refs/heads/..." resolved from .git/refs)
+  module: ed865d7eff6d7c8e1ef0bb837dcac3f181cf820e
+  git   : ed865d7eff6d7c8e1ef0bb837dcac3f181cf820e
+
+2. EC8A_COMMIT_SHA wins over the checkout
+  module: deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+
+3. copy of web/ and reader/ with no .git above it
+  module: unknown
+
+4. detached worktree, .git is a file naming the gitdir
+  .git: gitdir: /home/liskov/work/repos/naijaocr/.git/worktrees/t464-wt
+  HEAD: ed865d7eff6d7c8e1ef0bb837dcac3f181cf820e
+  module: ed865d7eff6d7c8e1ef0bb837dcac3f181cf820e

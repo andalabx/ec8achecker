@@ -1,0 +1,41 @@
+T464 GET /health live probe
+utc: 2026-12-09T02:55:20Z
+repo: /home/liskov/work/repos/naijaocr
+branch: t461-idle-bound
+head: ed865d7eff6d7c8e1ef0bb837dcac3f181cf820e
+server: python3.12 -m web.wsgi 127.0.0.1 8123 (wsgiref, pid 2136227)
+
+--- GET /health
+HTTP/1.0 200 OK
+Date: Wed, 09 Dec 2026 02:55:20 GMT
+Server: WSGIServer/0.2 CPython/3.12.3
+Content-Type: application/json
+Content-Length: 132
+
+{"commit": "ed865d7eff6d7c8e1ef0bb837dcac3f181cf820e", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+--- POST /health (valid multipart body)
+HTTP/1.0 405 Method Not Allowed
+Date: Wed, 09 Dec 2026 02:55:20 GMT
+Server: WSGIServer/0.2 CPython/3.12.3
+Content-Type: application/json
+Content-Length: 70
+Allow: GET
+
+{"error": "method_not_allowed", "message": "/health accepts GET only"}
+--- GET /nope
+HTTP/1.0 404 Not Found
+Date: Wed, 09 Dec 2026 02:55:20 GMT
+Server: WSGIServer/0.2 CPython/3.12.3
+Content-Type: application/json
+Content-Length: 50
+
+{"error": "not_found", "message": "no such route"}
+--- GET /extract
+HTTP/1.0 405 Method Not Allowed
+Date: Wed, 09 Dec 2026 02:55:20 GMT
+Server: WSGIServer/0.2 CPython/3.12.3
+Content-Type: application/json
+Content-Length: 72
+Allow: POST
+
+{"error": "method_not_allowed", "message": "/extract accepts POST only"}
