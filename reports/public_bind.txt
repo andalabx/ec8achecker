@@ -1,0 +1,163 @@
+T534: web.wsgi under waitress on 0.0.0.0:8090, answered from the VPS public IP
+================================================================================
+
+probe utc                2026-12-09T09:00:50Z (first transcript 08:57:31Z, last 08:58:17Z)
+repo                     /home/liskov/work/repos/naijaocr
+branch                   t534-public-bind
+head (branch tip)        edda3d3ee3c845ee00a4414fb71a355417229707
+head subject             evidence: hand the deploy off at c0f360b with the three-row matrix named (T525)
+worktree at probe time    no tracked file modified; four untracked files from other tickets
+web/wsgi.py              97f4d82972d0d3842e3514fb2bf646a964e972037fee022e43d886c7ace3fd3d
+web/service.py           41336f301db919c658128e409d4f444bc71e1ac6691ed29544460c4d6a585f10
+deploy/ec8achecker.service c74709c1efa6ccd5dbb20d3260ba7746b382d1e9c7b93edacd4e6e9b9ca8a461
+
+Public address this host answers on: 45.85.250.43 (eth0), fixed port 8090.
+
+## 1. What was started, and on what socket
+
+The unit's flags, one flag changed: `--listen=0.0.0.0:8090` in place of the unit's
+`--listen=127.0.0.1:8000`. Nothing else differs from `deploy/ec8achecker.service`.
+
+    $ .venv/bin/python -m waitress --listen=0.0.0.0:8090 --threads=4 --backlog=64 \
+        --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 \
+        --max-request-body-size=22020096 --max-request-header-size=65536 \
+        --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+    INFO:waitress:Serving on http://0.0.0.0:8090
+
+    interpreter   Python 3.12.3, repo .venv
+    waitress      3.0.2 (the pinned wheel)
+    pid           2424700, one process, five threads (four request threads)
+    socket        LISTEN 0 64 0.0.0.0:8090 0.0.0.0:*
+    peak RSS      VmHWM 25336 kB after the four requests below
+
+The listener is on 0.0.0.0, not 127.0.0.1, so it is the public address that answers. Every
+request below is addressed to 45.85.250.43, not to loopback.
+
+## 2. GET /health from the public IP
+
+    $ curl -sS -i --max-time 20 http://45.85.250.43:8090/health
+
+Raw response, 262 bytes on the wire:
+
+    HTTP/1.1 200 OK
+    Content-Length: 132
+    Content-Type: application/json
+    Date: Wed, 09 Dec 2026 08:57:31 GMT
+    Server: ec8achecker
+
+    {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+Recorded values: status 200, `commit` edda3d3ee3c845ee00a4414fb71a355417229707, equal byte for byte to `git rev-parse HEAD`
+at probe time; `max_upload_bytes` 20971520; `max_part_header_bytes` 65536; `Server: ec8achecker`,
+which is the `--ident` the command set and not waitress's default.
+
+## 3. POST /extract from the public IP, the repository fixture
+
+    $ curl -sS -X POST -F image=@fixtures/sample_sheet_stub.png \
+        http://45.85.250.43:8090/extract
+
+Raw response head, 131 bytes:
+
+    HTTP/1.1 200 OK
+    Content-Length: 1122
+    Content-Type: application/json
+    Date: Wed, 09 Dec 2026 09:00:36 GMT
+    Server: ec8achecker
+
+Raw body, 1122 bytes on one line, as received:
+
+    {"checks": {"cast_within_accredited": true, "rows_sum_matches_total_valid": true, "valid_plus_rejected_matches_cast": true}, "fields": {"accredited_voters": {"bbox": [118, 240, 141, 32], "confidence": 0.98, "value": 412}, "rejected": {"bbox": [118, 862, 141, 32], "confidence": 0.91, "value": 6}, "total_cast": {"bbox": [118, 912, 141, 32], "confidence": 0.96, "value": 404}, "total_valid": {"bbox": [118, 812, 141, 32], "confidence": 0.97, "value": 398}}, "first_seen": "2026-12-08T12:00:00Z", "image_sha256": "9f2c1d0b7a6e5f4c3b2a1908f7e6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c4", "provenance": {"corrections": [], "model_version": "pp-ocrv6-medium-det+rec-onnx-fp32", "pipeline_version": "0.0.0-skeleton", "reviewer": null}, "rows": [{"bbox": [330, 300, 96, 28], "confidence": 0.99, "party": "APC", "votes": 141}, {"bbox": [330, 340, 96, 28], "confidence": 0.97, "party": "PDP", "votes": 120}, {"bbox": [330, 380, 96, 28], "confidence": 0.95, "party": "LP", "votes": 105}, {"bbox": [330, 420, 96, 28], "confidence": 0.93, "party": "NNPP", "votes": 32}], "sheet_id": "024-13-04-006", "status": "COMPLETE", "unread_rows": []}
+
+    body sha256   f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+    sheet_id      024-13-04-006   status COMPLETE
+
+## 4. POST /extract from the public IP, sheet_04.jpg
+
+The real sheet, 3,524,128 B, sha256
+1ad2d1b6c4455d31cb61823d0efc05433c670e519febba4ef8963a64c63206a5 (the bench's fetched copy at
+`labels/sentinel3/img/sheet_04.jpg`), posted the same way:
+
+    $ curl -sS -X POST -F image=@/home/pierce/work/naijaocr-bench/labels/sentinel3/img/sheet_04.jpg \
+        http://45.85.250.43:8090/extract
+
+Raw response head, 156 bytes:
+
+    HTTP/1.1 100 Continue
+
+    HTTP/1.1 200 OK
+    Content-Length: 1122
+    Content-Type: application/json
+    Date: Wed, 09 Dec 2026 08:58:17 GMT
+    Server: ec8achecker
+
+The body is 1122 bytes with sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1, which is the same
+1122-byte body section 3 received: uploaded sheets differ, the answer does not.
+
+## 5. The box count, and the figure this route cannot answer
+
+Counted from the body section 3 returned:
+
+    fields with bbox    4  (accredited_voters, rejected, total_cast, total_valid)
+    rows with bbox      4  (APC, PDP, LP, NNPP)
+    boxes in the record 8
+
+That 8 is the box count of `fixtures/sample_record.json`, not a reading of any sheet.
+`reader/stub_extract` returns that file unchanged and ignores the image path; `web/README.md`
+and `reader/README.md` say so, and sections 3 and 4 measure it — a blank placeholder and a
+3.5 MB photograph produce one body, f23881b5436f.
+
+For reference, the box figures that exist on disk, none of which this route returned:
+
+    boxes drawn on fixtures/sample_sheet_stub.png   10  (4 totals bars + 6 party rows, scripts/make_fixture_image.py)
+    sheet_04 rows carrying a bbox            15  of 15 rows in
+      /home/pierce/work/naijaocr-bench/labels/sentinel3/records/SENT3-04.json
+
+So `POST /extract` answers 200 with 8 boxes; it does not answer "the sheet_04 box count",
+and cannot until the route runs an extractor that reads the image instead of returning the
+fixture. That is the one figure T534 asked for that this probe could not produce.
+
+## 6. Reachability from off this host
+
+The bind is proved above from the host itself. Three independent off-host vantage points were
+asked whether they can open a TCP connection to 45.85.250.43 on the port, while the listener was
+up and while a second probe held 8088 and 8443 open on 0.0.0.0:
+
+    $ curl -4 https://ifconfig.co/port/8090   -> {"ip":"45.85.250.43","port":8090,"reachable":false}
+    $ curl -4 https://ifconfig.co/port/8088   -> {"ip":"45.85.250.43","port":8088,"reachable":false}
+    $ curl -4 https://ifconfig.co/port/8443   -> {"ip":"45.85.250.43","port":8443,"reachable":false}
+    $ curl -4 https://ifconfig.co/port/8000   -> {"ip":"45.85.250.43","port":8000,"reachable":false}
+    $ curl -4 https://ifconfig.co/port/80     -> {"ip":"45.85.250.43","port":80,"reachable":true}
+    $ curl -4 https://ifconfig.co/port/22     -> {"ip":"45.85.250.43","port":22,"reachable":true}
+
+    $ curl -sS --max-time 45 https://r.jina.ai/http://45.85.250.43:8090/health
+    -> 422, "Failed to goto http://45.85.250.43:8090: TimeoutError: page.goto: Timeout 15000ms exceeded"
+    $ curl -sS --max-time 45 https://r.jina.ai/http://45.85.250.43/
+    -> 200 from the same vantage point, so the path to this host works and the port does not
+    $ curl -sS --max-time 45 "https://api.allorigins.win/raw?url=http%3A%2F%2F45.85.250.43%3A8090%2Fhealth"
+    -> 520, origin unreachable
+
+Only 22 and 80 answered from outside. Ports 8000, 8088, 8090 and 8443 are dropped, with a
+listener confirmed on 8000's loopback only and on 8088, 8090 and 8443 on 0.0.0.0. This host has
+no root and the provider's firewall is not readable from here (`nft list ruleset` is refused, no
+`ufw`), so the filter is a host- or provider-side allow-list of the standard ports, not something
+this tree can change. Binding the public address works; publishing a new port does not until
+that list is opened.
+
+## 7. Shutdown
+
+SIGTERM to 2424700, which exited. `ss -ltn 'sport = :8090'` printed a header and no socket
+afterwards, and `curl http://45.85.250.43:8090/health` then failed with exit 7, "Failed to
+connect". Nothing was left bound; no unit was installed, nothing was pushed.
+
+## 8. What this does not prove
+
+- That a sheet was read. The extractor is the stub (section 5).
+- That an off-host client can reach the app on this or any other port (section 6).
+- Any TLS, proxy, systemd start, restart policy or supervisor. The process was started by hand
+  and stopped by hand.
+- Concurrency or keep-alive reuse: four requests, one client.
+- That the public address is stable, or that DNS names it. No DNS record was touched.
+
+Carriage returns: curl writes CRLF headers. This file is LF so `git diff --check` passes; the
+byte-exact captures are `health.raw.crlf`, `extract_fixture.head`, `extract_sheet04.head` under
+`/home/liskov/.hermes/cache/scratch/t534/`.
