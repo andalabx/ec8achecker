@@ -315,6 +315,13 @@ That body is the record for sheet `024-13-04-006`, status `COMPLETE`, with keys 
 bytes and the same hash were recorded by T432, T440 and T447, so a different hash means the deploy
 is not the tree it claims to be — compare `git rev-parse HEAD` before debugging the app.
 
+`scripts/smoke.sh` is the two commands above with the four figures pinned: it starts
+`web.wsgi:application` under waitress with this unit's flags on a free loopback port, sends the one
+request, and exits 0 only when the answer is `200`, `Server: ec8achecker`, 1122 bytes and that
+sha256. It prints the commit it tested and, on a red run, which of the four figures moved. Run it
+instead of transcribing by hand. `reports/t485_smoke_pass.txt` and `reports/t485_smoke_fail.txt` are
+a passing run and a run against a mutated fixture, the second exiting 1 on the hash alone.
+
 The extractor behind the route is still `stub_extract`: a 200 proves the upload arrived, was
 bounded, went through the route and satisfied the contract. It does not prove a sheet was read.
 
