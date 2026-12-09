@@ -11,8 +11,18 @@ temporary file, the path goes to `reader.extract`, and the record comes back as 
 response body. The body is the record itself, so what a client receives is what
 `schema/record.schema.json` describes.
 
-    python3.12 -m web.service                                  # serves on 127.0.0.1:8000
-    curl -sS -X POST -F image=@fixtures/sample_sheet_stub.png \
+`POST /extract` requires a bearer token: `Authorization: Bearer <token>`, where the token is
+the value of `EC8A_EXTRACT_TOKEN` in the process's environment. There is no default. A process
+whose environment does not carry that variable refuses to build the app, so a unit that forgot
+the line fails to start instead of serving the route to everyone. A request without the header,
+with another scheme or with a wrong token answers `401` with `error: "unauthorized"` and
+`WWW-Authenticate: Bearer`, before any byte of the body is read and before a temp file is
+created. `GET /health` is not gated, because the probe has to answer the supervisor deciding
+whether to start the process at all.
+
+    EC8A_EXTRACT_TOKEN=t588-local python3.12 -m web.service        # serves on 127.0.0.1:8000
+    curl -sS -X POST -H "Authorization: Bearer t588-local" \
+         -F image=@fixtures/sample_sheet_stub.png \
          http://127.0.0.1:8000/extract
     curl -sS http://127.0.0.1:8000/health
 
@@ -30,7 +40,8 @@ that part is empty; `415` when the body is not multipart; `411` when `Content-Le
 absent or not a number and the server has not signalled a terminated stream; `413` with
 `error: "too_large"` when a declared length is below 1 or over 20 MiB, when the bytes
 that arrive pass 20 MiB, or when one part's header block passes `MAX_PART_HEADER_BYTES`
-(64 KiB); `405` for a method a route does not take, with `Allow` naming the one it does; `404`
+(64 KiB); `401` with `error: "unauthorized"` when the bearer token is missing or wrong; `405`
+for a method a route does not take, with `Allow` naming the one it does; `404`
 for a path that is neither route.
 
 `GET /health` is the readiness probe. It answers `200` with `commit`, `max_upload_bytes`,

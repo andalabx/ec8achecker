@@ -26,6 +26,7 @@ Runnable with `python -m pytest` or `python -m unittest discover -s tests`.
 
 import hashlib
 import json
+import os
 import sys
 import threading
 import unittest
@@ -43,6 +44,11 @@ from web.service import make_app  # noqa: E402
 
 HOSTILE_DIR = ROOT / "fixtures" / "hostile"
 BOUNDARY = "----T404boundary"
+
+# The route requires a bearer token. What this file tests is the pixel budget, so the token
+# is set once here and carried on every request; the gate is tested in test_web_http.
+TOKEN = "t588-test-token"
+os.environ.setdefault("EC8A_EXTRACT_TOKEN", TOKEN)
 
 # fixture -> (sha256, expected status, width the header declares, height it declares)
 FIXTURES = {
@@ -98,7 +104,10 @@ class HostileFixtureRouteTest(unittest.TestCase):
             self.url,
             data=body,
             method="POST",
-            headers={"Content-Type": f"multipart/form-data; boundary={BOUNDARY}"},
+            headers={
+                "Content-Type": f"multipart/form-data; boundary={BOUNDARY}",
+                "Authorization": f"Bearer {TOKEN}",
+            },
         )
         try:
             with urllib.request.urlopen(request, timeout=30) as response:

@@ -58,6 +58,12 @@ git metadata says which release it is. Twenty-third, a resolver that raises make
 503 with `status: "unready"` and `commit: "unknown"`, because a 200 from a process that cannot
 say what it is running passes a readiness check for no release at all.
 
+A seventh group is the gate in front of `/extract` (T588). Twenty-fourth, `POST /extract`
+with no `Authorization` header answers 401 `unauthorized` with `WWW-Authenticate`, the
+request stream is never read and no temp file is created. Twenty-fifth, the same upload
+with `Authorization: Bearer <token>` answers 200 with the fixture record, so the gate
+admits what it should. `GET /health` stays open: the probe tests below send no header.
+
 Runnable with `python -m pytest` or `python -m unittest discover -s tests`.
 """
 
@@ -96,6 +102,12 @@ SCHEMA_PATH = ROOT / "schema" / "record.schema.json"
 SAMPLE_PATH = ROOT / "fixtures" / "sample_record.json"
 IMAGE_PATH = ROOT / "fixtures" / "sample_sheet_stub.png"
 BOUNDARY = "----T341boundary"
+
+# The token the route is built with. A test value, not a secret: it is set in the
+# environment `make_app` reads so every app these tests build has the same gate in front of
+# it, and the two auth tests below build their own app to pin that the gate is real.
+TOKEN = "t588-test-token"
+os.environ.setdefault("EC8A_EXTRACT_TOKEN", TOKEN)
 
 
 def load(path):
@@ -143,6 +155,7 @@ def post_with_declared_length(app, declared, body=b"", path="/extract", half_clo
         try:
             connection.putrequest("POST", path)
             connection.putheader("Content-Type", f"multipart/form-data; boundary={BOUNDARY}")
+            connection.putheader("Authorization", f"Bearer {TOKEN}")
             connection.putheader("Content-Length", str(declared))
             connection.endheaders()
             if body:
@@ -171,7 +184,10 @@ class ExtractRouteTest(unittest.TestCase):
             request = urllib.request.Request(
                 f"http://127.0.0.1:{port}{path}",
                 data=body,
-                headers={"Content-Type": content_type},
+                headers={
+                    "Content-Type": content_type,
+                    "Authorization": f"Bearer {TOKEN}",
+                },
                 method="POST",
             )
             try:
@@ -355,6 +371,7 @@ class BodyBoundaryTest(unittest.TestCase):
             "PATH_INFO": "/extract",
             "REQUEST_METHOD": "POST",
             "CONTENT_TYPE": f"multipart/form-data; boundary={BOUNDARY}",
+            "HTTP_AUTHORIZATION": f"Bearer {TOKEN}",
             "wsgi.input": CountingStream(body),
             "wsgi.errors": sys.stderr,
             "wsgi.version": (1, 0),
@@ -469,6 +486,7 @@ class StreamedBodyTest(unittest.TestCase):
             "PATH_INFO": "/extract",
             "REQUEST_METHOD": "POST",
             "CONTENT_TYPE": f"multipart/form-data; boundary={BOUNDARY}",
+            "HTTP_AUTHORIZATION": f"Bearer {TOKEN}",
             "wsgi.input": CountingStream(body),
             "wsgi.errors": sys.stderr,
             "wsgi.version": (1, 0),
@@ -696,6 +714,80 @@ class PartHeaderBoundTest(unittest.TestCase):
         self.assertEqual({"error", "message"}, set(payload))
         self.assertIn(str(web_service.MAX_PART_HEADER_BYTES), payload["message"])
         self.assertNotIn("fields", payload)
+
+
+class ExtractAuthTest(unittest.TestCase):
+    """The gate in front of the route: one bearer token, checked before the body is read.
+
+    T579's F1 finding is that `/extract` was unauthenticated, which is harmless only while
+    the extractor is a stub. These two tests pin the two answers that matter: no header is
+    401 with nothing read and no temp file, the right header is exactly the 200 the route
+    gave before the gate existed.
+    """
+
+    def app(self):
+        """An app built under a token this test states, not the one the process has."""
+        with mock.patch.dict(os.environ, {"EC8A_EXTRACT_TOKEN": TOKEN}):
+            return make_app(extractor=stub_extract)
+
+    def test_extract_without_bearer_header_answers_401_and_reads_no_body(self):
+        # The stream fails the test if it is read at all: "no body byte is read" is the
+        # claim, so a read is an assertion failure and not a value the route can use.
+        class GuardedStream:
+            def read(self, size=-1):
+                raise AssertionError("the route read the body before it checked the token")
+
+        environ = {
+            "PATH_INFO": "/extract",
+            "REQUEST_METHOD": "POST",
+            "CONTENT_TYPE": f"multipart/form-data; boundary={BOUNDARY}",
+            "CONTENT_LENGTH": "1024",
+            "wsgi.input": GuardedStream(),
+            "wsgi.errors": sys.stderr,
+            "wsgi.version": (1, 0),
+            "wsgi.multithread": False,
+            "wsgi.multiprocess": False,
+            "wsgi.run_once": False,
+            "wsgi.url_scheme": "http",
+            "SERVER_NAME": "127.0.0.1",
+            "SERVER_PORT": "0",
+            "SERVER_PROTOCOL": "HTTP/1.1",
+        }
+        seen = {}
+
+        def start_response(status, headers, exc_info=None):
+            seen["status"] = status
+            seen["headers"] = headers
+
+        with mock.patch.object(tempfile, "mkstemp", wraps=tempfile.mkstemp) as created:
+            raw = b"".join(self.app()(environ, start_response))
+
+        self.assertEqual("401 Unauthorized", seen["status"])
+        self.assertEqual({"error", "message"}, set(json.loads(raw)))
+        self.assertEqual("unauthorized", json.loads(raw)["error"])
+        self.assertIn(("WWW-Authenticate", 'Bearer realm="/extract"'), seen["headers"])
+        # No temp file was created for a request that never passed the gate.
+        self.assertEqual(0, created.call_count)
+
+    def test_extract_with_bearer_header_answers_200(self):
+        def send(port):
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{port}/extract",
+                data=multipart_body("image", "sheet.png", IMAGE_PATH.read_bytes()),
+                headers={
+                    "Content-Type": f"multipart/form-data; boundary={BOUNDARY}",
+                    "Authorization": f"Bearer {TOKEN}",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return response.status, json.loads(response.read())
+
+        status, body = serve_once(self.app(), send)
+
+        self.assertEqual(200, status)
+        # The record itself, unchanged by the gate: same fixture the route returned before.
+        self.assertEqual(load(SAMPLE_PATH), body)
 
 
 class HealthRouteTest(unittest.TestCase):

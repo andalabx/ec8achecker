@@ -4,7 +4,9 @@ Open reader and verification layer for Nigerian election result sheets (Form EC8
 public benchmark. This repository is the monorepo. The frozen JSON record contract and the
 reader's single entry point exist, backed by a stub extractor; there is no OCR, no UI and no
 model call in the tree. The only HTTP surface is one route, `POST /extract`, in
-`web/service.py`, which posts an image and returns the record the reader validated.
+`web/service.py`, which posts an image and returns the record the reader validated. It sits
+behind a bearer token from `EC8A_EXTRACT_TOKEN`, and a process without that variable in its
+environment refuses to start; `GET /health` is the one open route.
 
 Source of truth for scope: `docs/NAIJAOCR_PLAN.md` in the AndaLabX agents repo.
 

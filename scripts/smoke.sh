@@ -35,6 +35,12 @@ set -euo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$HERE"
 
+# `POST /extract` is gated on a bearer token, read from EC8A_EXTRACT_TOKEN when the app is
+# built. This script starts the server it talks to, on loopback, so it states the token for
+# both halves of one run; a deployment takes its own from the unit's environment. The value
+# is a loopback test value and is not a credential for any host.
+export EC8A_EXTRACT_TOKEN=${EC8A_EXTRACT_TOKEN:-ec8a-smoke-loopback}
+
 ROUTE=/extract
 FIELD=image
 FIXTURE=$HERE/fixtures/sample_sheet_stub.png
@@ -202,6 +208,7 @@ fi
 HDR=$WORK/headers.txt
 BODY=$WORK/body.bin
 STATUS=$(curl -sS --max-time 60 -X POST \
+    -H "Authorization: Bearer $EC8A_EXTRACT_TOKEN" \
     -F "$FIELD=@$FIXTURE" \
     -D "$HDR" -o "$BODY" \
     -w '%{http_code}' \
@@ -242,7 +249,7 @@ printf '  %-18s %s\n' 'bind' "$BASE_URL"
 while IFS= read -r line; do printf '  log: %s\n' "$line"; done < "$LOG"
 echo
 echo "== 2. the request"
-printf '  %-18s %s\n' 'command' "curl -sS -X POST -F $FIELD=@$FIXTURE $BASE_URL$ROUTE"
+printf '  %-18s %s\n' 'command' "curl -sS -X POST -H 'Authorization: Bearer <EC8A_EXTRACT_TOKEN>' -F $FIELD=@$FIXTURE $BASE_URL$ROUTE"
 printf '  %-18s %s\n' 'response headers' "$(tr -d '\r' < "$HDR" | tr '\n' '|' | sed 's/|$//')"
 echo
 echo "== 3. the four figures"

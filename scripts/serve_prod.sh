@@ -23,6 +23,10 @@ PYTHON=${PYTHON:-python3.12}
 HOST=${1:-${HOST:-127.0.0.1}}
 PORT=${2:-${PORT:-8000}}
 
+# The app refuses to build without this, so say which variable is missing here rather than
+# letting the failed import answer with a traceback.
+: "${EC8A_EXTRACT_TOKEN:?serve_prod: set EC8A_EXTRACT_TOKEN to the token POST /extract requires}"
+
 if ! command -v "$PYTHON" >/dev/null 2>&1; then
     echo "serve_prod: no interpreter named $PYTHON on PATH" >&2
     exit 2

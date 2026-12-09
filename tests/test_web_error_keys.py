@@ -20,6 +20,7 @@ Runnable with `python -m pytest` or `python -m unittest discover -s tests`.
 
 import copy
 import json
+import os
 import sys
 import threading
 import unittest
@@ -40,6 +41,11 @@ SCHEMA_PATH = ROOT / "schema" / "record.schema.json"
 SAMPLE_PATH = ROOT / "fixtures" / "sample_record.json"
 IMAGE_PATH = ROOT / "fixtures" / "sample_sheet_stub.png"
 BOUNDARY = "----T363boundary"
+
+# `make_app` refuses to build without a token, and every request below is a POST, so the
+# gate is set here and carried on the request. The gate has its own tests in test_web_http.
+TOKEN = "t588-test-token"
+os.environ.setdefault("EC8A_EXTRACT_TOKEN", TOKEN)
 
 CONTRACT_KEYS = {"error", "field", "path", "message"}
 
@@ -77,7 +83,10 @@ class ContractErrorKeyTest(unittest.TestCase):
             request = urllib.request.Request(
                 f"http://127.0.0.1:{server.server_port}/extract",
                 data=body_bytes,
-                headers={"Content-Type": f"multipart/form-data; boundary={BOUNDARY}"},
+                headers={
+                    "Content-Type": f"multipart/form-data; boundary={BOUNDARY}",
+                    "Authorization": f"Bearer {TOKEN}",
+                },
                 method="POST",
             )
             try:

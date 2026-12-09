@@ -13,6 +13,16 @@ list and `path` stops at the object that lacks it. Nothing is coerced, repaired 
 returned partly checked. The image bytes are never read as pixels here and no model is
 called.
 
+`POST /extract` is gated on one bearer token, read from `EC8A_EXTRACT_TOKEN` when the app is
+built and compared in constant time with the `Authorization` header's credentials. There is
+no default: a process that has no token refuses to build the app, because a default would
+be a token every client knows. The check runs after the method and before the
+`Content-Type` or `Content-Length` checks, so it is made before a byte of the body is read
+and before a temp file exists. A request without the header, with another scheme, or with
+the wrong token answers 401 `unauthorized` with `WWW-Authenticate: Bearer` and no record.
+`GET /health` is not gated: the probe has to answer the supervisor that is deciding whether
+to start the process at all, and it carries no data.
+
 The body is bounded by the bytes that arrive, not by the header that declares them, and one
 pass over those bytes both counts them and frames the message. The route reads `wsgi.input`
 in fixed chunks, stops at `MAX_UPLOAD_BYTES`, and refuses the first byte past it with 413
@@ -57,6 +67,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hmac
 import json
 import os
 import quopri
@@ -89,6 +100,11 @@ MAX_PART_HEADER_BYTES = 64 * 1024
 # from the checkout this module was imported out of.
 COMMIT_ENV = "EC8A_COMMIT_SHA"
 UNKNOWN_COMMIT = "unknown"
+
+# The bearer token `POST /extract` requires. Read once when the app is built. There is no
+# default and no fallback: an unset variable is a refusal to start, not an open route.
+TOKEN_ENV = "EC8A_EXTRACT_TOKEN"
+AUTH_SCHEME = "Bearer"
 
 
 def _git_dir(start):
@@ -180,6 +196,38 @@ def _health_payload():
         "max_upload_bytes": MAX_UPLOAD_BYTES,
         "max_part_header_bytes": MAX_PART_HEADER_BYTES,
     }
+
+
+def _required_token():
+    """The token `/extract` requires, read from `EC8A_EXTRACT_TOKEN` when the app is built.
+
+    No default, because a default is a token every client already has. A blank value is the
+    same fact as an unset one: there is nothing to compare against, so the app is not built
+    and the process that called `make_app` does not start.
+    """
+    token = os.environ.get(TOKEN_ENV, "").strip()
+    if not token:
+        raise RuntimeError(
+            f"{TOKEN_ENV} is not set; refusing to start with an unauthenticated {ROUTE}"
+        )
+    return token
+
+
+def _bearer_ok(environ, token):
+    """True when the request carries `Authorization: Bearer <token>`.
+
+    The scheme is matched case-insensitively, as RFC 7235 defines it, and the credentials
+    are compared with `hmac.compare_digest` so the answer does not depend on how many bytes
+    of a wrong token were right. An absent header, another scheme and an empty credential
+    are all False.
+    """
+    header = environ.get("HTTP_AUTHORIZATION")
+    if not header:
+        return False
+    scheme, _, presented = header.partition(" ")
+    if scheme.strip().lower() != AUTH_SCHEME.lower():
+        return False
+    return hmac.compare_digest(presented.strip().encode("utf-8"), token.encode("utf-8"))
 
 
 def _json_response(start_response, status, payload, extra_headers=()):
@@ -568,7 +616,15 @@ def _failing_field(error):
 
 
 def make_app(*, extractor=stub_extract):
-    """Build the WSGI app. `extractor` is the reader's own seam, passed straight through."""
+    """Build the WSGI app. `extractor` is the reader's own seam, passed straight through.
+
+    The bearer token is resolved here, once, so a worker either starts with the token its
+    environment gave it or does not start at all: a token read per request would let the
+    route change under a running process, and a token with a default would admit everyone
+    the first time the unit forgot the line.
+    """
+
+    token = _required_token()
 
     def app(environ, start_response):
         path = environ.get("PATH_INFO", "")
@@ -603,6 +659,18 @@ def make_app(*, extractor=stub_extract):
                 "method_not_allowed",
                 f"{ROUTE} accepts POST only",
                 extra_headers=[("Allow", "POST")],
+            )
+
+        # The gate, and it comes before anything that reads a body byte: no `Content-Type`
+        # parse, no `Content-Length` parse, no temp file. A request that cannot show the
+        # token costs one header lookup.
+        if not _bearer_ok(environ, token):
+            return _error(
+                start_response,
+                "401 Unauthorized",
+                "unauthorized",
+                "a bearer token is required",
+                extra_headers=[("WWW-Authenticate", f'{AUTH_SCHEME} realm="{ROUTE}"')],
             )
 
         content_type = environ.get("CONTENT_TYPE", "")

@@ -16,6 +16,7 @@ Runnable with `python -m pytest` or `python -m unittest discover -s tests`.
 
 import io
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -24,6 +25,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+# `web/wsgi.py` builds its app at import, and the app refuses to build without a token, so
+# the interpreter this test imports the module in needs one. A test value, not a secret.
+TOKEN = "t588-test-token"
+os.environ.setdefault("EC8A_EXTRACT_TOKEN", TOKEN)
 
 PROBE = "import web.wsgi; print(callable(web.wsgi.application))"
 
@@ -36,6 +42,7 @@ class WsgiEntryPointTest(unittest.TestCase):
             cwd=ROOT,
             capture_output=True,
             text=True,
+            env={**os.environ, "EC8A_EXTRACT_TOKEN": TOKEN},
         )
         self.assertEqual(probe.returncode, 0, probe.stderr)
         self.assertEqual(probe.stdout.strip(), "True", probe.stderr)

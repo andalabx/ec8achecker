@@ -26,6 +26,7 @@ Runnable with `python -m pytest` or `python -m unittest discover -s tests`.
 """
 
 import json
+import os
 import struct
 import sys
 import tempfile
@@ -59,6 +60,11 @@ from web.service import make_app  # noqa: E402
 
 SAMPLE_PATH = ROOT / "fixtures" / "sample_record.json"
 BOUNDARY = "----T379boundary"
+
+# The route is behind a bearer token. The token itself is not what this file tests, so it
+# is set once here and carried on the one request that goes over a socket.
+TOKEN = "t588-test-token"
+os.environ.setdefault("EC8A_EXTRACT_TOKEN", TOKEN)
 
 
 def chunk(tag, payload):
@@ -249,7 +255,10 @@ class RoutePixelBudgetTest(unittest.TestCase):
         body = multipart_body("image", "header.png", self.hostile.read_bytes())
         request = urllib.request.Request(
             url, data=body, method="POST",
-            headers={"Content-Type": f"multipart/form-data; boundary={BOUNDARY}"},
+            headers={
+                "Content-Type": f"multipart/form-data; boundary={BOUNDARY}",
+                "Authorization": f"Bearer {TOKEN}",
+            },
         )
         with self.assertRaises(urllib.error.HTTPError) as caught:
             urllib.request.urlopen(request, timeout=10)
