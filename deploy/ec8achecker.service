@@ -1,0 +1,82 @@
+[Unit]
+# Draft. Not installed on any host; /srv/ec8achecker is the layout deploy/HOST_RUNBOOK.md
+# describes, and nothing in this repository is deployed.
+Description=EC8AChecker extract route (waitress, web.wsgi:application)
+Documentation=file:/srv/ec8achecker/current/deploy/HOST_RUNBOOK.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=ec8a
+Group=ec8a
+WorkingDirectory=/srv/ec8achecker/current
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+# The interpreter is named by path, not by a console script, because a venv's
+# .venv/bin/waitress-serve shebang is the absolute path the venv was created at; `-m` works
+# from any release directory. The venv lives at /srv/ec8achecker/venv, outside the release
+# directories, so a rollback swaps code and leaves the pinned dependency set alone.
+#
+# Limits, and why they are these numbers:
+#   --listen 127.0.0.1:8000         loopback only; a proxy or a firewall rule publishes it
+#   --threads=4                     one thread per in-flight upload; measured RSS 23.8 MiB
+#                                   for one process on T447, so 4 threads is ~100 MiB of app
+#   --connection-limit=64           64 open channels; beyond that waitress stops accepting
+#   --channel-timeout=30            close a connection idle for 30 s in both directions;
+#                                   it is not a wall-clock deadline, and a slow but
+#                                   progressing upload is not idle. waitress only reaps
+#                                   on the cleanup interval, so an idle connection closes
+#                                   between 30 s and 30 s + --cleanup-interval
+#   --cleanup-interval=10           reap idle channels every 10 s, so the worst case an
+#                                   operator waits for an idle connection to close is 40 s
+#   --max-request-body-size=22020096   21 MiB, 1 MiB over the route's own 20 MiB cap so the
+#                                   route's JSON 413 (error: too_large) is still what a
+#                                   client sees for any body up to 21 MiB
+#   --max-request-header-size=65536 64 KiB of request headers; the route's own per-part
+#                                   header block cap is 64 KiB
+ExecStart=/srv/ec8achecker/venv/bin/python -m waitress \
+    --listen=127.0.0.1:8000 \
+    --threads=4 \
+    --backlog=64 \
+    --connection-limit=64 \
+    --channel-timeout=30 \
+    --cleanup-interval=10 \
+    --max-request-body-size=22020096 \
+    --max-request-header-size=65536 \
+    --ident=ec8achecker \
+    --no-expose-tracebacks \
+    web.wsgi:application
+
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+KillSignal=SIGTERM
+LimitNOFILE=4096
+
+# Hardening. ProtectSystem=full keeps /usr, /boot and /etc read-only and leaves /tmp
+# writable, because the route writes one upload per in-flight request to /tmp and removes it
+# when the request ends. PrivateTmp is deliberately not set: it would hide a leaked
+# /tmp/naijaocr-upload-* file from the host, and that file is the crash signal operations
+# needs to see.
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0027
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ec8achecker
+
+[Install]
+WantedBy=multi-user.target

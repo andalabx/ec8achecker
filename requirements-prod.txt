@@ -1,0 +1,56 @@
+# Production dependency set for `web.wsgi:application`.
+#
+# Every requirement is pinned to an exact version and to the sha256 of one wheel file, and
+# `--require-hashes` makes pip refuse anything else. The set is the runtime closure of the
+# two imports the app actually needs: jsonschema (the route validates the record against
+# schema/record.schema.json) and waitress (the WSGI server). Pillow is not here: the pixel
+# budget parses the image header from the file's own bytes, and Pillow is a test dependency
+# in requirements-dev.txt.
+#
+# The versions and hashes were read from the venv T447 built at
+# /home/liskov/work/repos/naijaocr/.venv, and the wheels were downloaded with
+# `.venv/bin/python -m pip download --no-deps --only-binary=:all:` so the hashes name a file
+# rather than an installed tree. waitress resolves to the same wheel T447 installed: the
+# sha256 below is the one already pinned in requirements-server.txt and recorded in
+# reports/extract_load20_waitress.txt.
+#
+# Install on the host, from the release directory, with the venv's own python:
+#
+#     python3.12 -m venv .venv
+#     .venv/bin/python -m pip install --require-hashes -r requirements-prod.txt
+#     .venv/bin/python -m pip check
+#
+# Platform: rpds-py is a compiled wheel, so the hash pinned here is the CPython 3.12 /
+# manylinux x86_64 one (cp312-cp312-manylinux_2_17_x86_64). On another Python minor or CPU
+# architecture pip will refuse the file rather than install an unverified wheel, which is the
+# intended behaviour: re-resolve this file on that platform and commit the new hash.
+#
+# pip, setuptools and wheel are not pinned here. They are the venv bootstrap, not the app;
+# the venv T447 built carries pip 26.3, setuptools 84.2.1 and wheel 0.48.0.
+#
+# Checked 9 December 2026: `pip install --dry-run --require-hashes --ignore-installed
+# -r requirements-prod.txt` resolves this file with no hash mismatch against the index.
+
+--require-hashes
+--only-binary=:all:
+
+# jsonschema and its transitive dependencies.
+attrs==26.1.0 \
+    --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+jsonschema==4.26.0 \
+    --hash=sha256:d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
+jsonschema-specifications==2025.9.1 \
+    --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+referencing==0.37.0 \
+    --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+# typing-extensions is required by referencing only on Python < 3.13, and this set is for
+# 3.12, so it is part of the closure here.
+rpds-py==2026.9.1 \
+    --hash=sha256:addeda51556dac7c1a2f14cda62db8b621cd12afba3091d03a96c72932387eab
+typing-extensions==4.16.0 \
+    --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+
+# The WSGI server. waitress 3.0.2 has no required runtime dependencies of its own; the
+# entries above are there for the app, not for it.
+waitress==3.0.2 \
+    --hash=sha256:c56d67fd6e87c2ee598b76abdd4e96cfad1f24cacdea5078d382b1f9d7b5ed2e
