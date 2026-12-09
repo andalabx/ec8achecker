@@ -1,0 +1,91 @@
+T469: one GET /health through the waitress entry point
+==============================================================================
+
+probe utc                2026-12-09T03:07:10Z
+repo                     /home/liskov/work/repos/naijaocr
+branch                   t461-idle-bound
+head (branch tip)        b5d11f9ce3d00520e0430b30cd26c255c9224f1b
+head subject             reports: record the T464 probe against 5d3845a, health sha and detached checkout
+
+web/wsgi.py              97f4d82972d0d3842e3514fb2bf646a964e972037fee022e43d886c7ace3fd3d
+web/service.py           f2346caf09a3231bcd3e5f5fcadf6b8911063a2496ac1eae905c4d09ddfe970a
+scripts/serve_prod.sh    80af9e8014ae51feb19e48d5d882291e8c94c5f0c8357e899c527b69fbc06469
+
+worktree at probe time    no tracked file modified; four untracked files from other tickets
+                          (evidence/body_limit_audit.md, reports/check_matrix_redpath.txt,
+                          reports/clean_clone_t389.txt, reports/hostile_guard_landed.txt)
+
+Interpreter and server
+----------------------
+
+launch                   PYTHON=/home/liskov/work/repos/naijaocr/.venv/bin/python \
+                         scripts/serve_prod.sh 127.0.0.1 8141
+interpreter              Python 3.12.3, repo .venv (--system-site-packages base)
+waitress                 3.0.2, the pinned wheel, already installed in that .venv
+
+The script chooses the server itself and printed its choice on stderr before the first
+request, so the figure below does not have to be inferred:
+
+    stderr: server: waitress
+    stderr: command: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8141 web.wsgi:application
+    stderr: INFO:waitress:Serving on http://127.0.0.1:8141
+
+gunicorn was not importable, so waitress was the second branch of the script. wsgiref was
+not reached. The listener pid was 2145477, the same pid as the launcher, because the script
+`exec`s the server and adds no wrapper process.
+
+The request
+-----------
+
+One request, `curl --max-time 20 http://127.0.0.1:8141/health`, exit 0, 132 bytes of body,
+0.002987 s total. Raw response, byte for byte:
+
+    HTTP/1.1 200 OK
+    Content-Length: 132
+    Content-Type: application/json
+    Date: Wed, 09 Dec 2026 03:07:11 GMT
+    Server: waitress
+
+    {"commit": "b5d11f9ce3d00520e0430b30cd26c255c9224f1b", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+Recorded values
+---------------
+
+status code              200
+commit reported          b5d11f9ce3d00520e0430b30cd26c255c9224f1b
+commit equals git HEAD   yes, byte for byte
+max_upload_bytes         20971520  (20 MiB, MAX_UPLOAD_BYTES in web/service.py)
+max_part_header_bytes    65536     (64 KiB, MAX_PART_HEADER_BYTES in web/service.py)
+body bytes               132, equal to Content-Length
+response server header   waitress
+
+Peak RSS
+--------
+
+Read from /proc/2145477/status immediately after the request and before the shutdown, since
+waitress serves in one process with four request threads:
+
+    Name:    python
+    VmPeak:  391320 kB   (382.1 MiB virtual, includes the interpreter's reserved mappings)
+    VmHWM:    22976 kB   (22.4 MiB resident, the peak for the process's whole life)
+    VmRSS:    22976 kB
+    Threads:  5
+
+VmHWM is the kernel's high water mark, so 22976 kB is the peak, not a sample. VmRSS equals
+it because the probe process never grew past that point: import, bind, one request.
+
+Shutdown
+--------
+
+SIGTERM to pid 2145477. The process exited 143, which is 128 plus SIGTERM, and the launcher
+`wait` returned it. `ss -ltn 'sport = :8141'` reported no listener after the stop, and again
+on a later check, so nothing was left bound.
+
+What this does not prove
+------------------------
+
+One client, one request, no concurrency and no keep-alive reuse. No TLS, no proxy, no
+supervisor, no restart policy, no deploy, and no push. The RSS figure belongs to this
+process on this host with this interpreter, and it includes the jsonschema import the record
+contract pulls in; a different interpreter build or a warm second request would move it.
+The commit figure is the branch tip at probe time, not a tag or a release.

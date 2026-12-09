@@ -1,0 +1,56 @@
+T477: re-check of the T469 probe through the waitress entry point
+==============================================================================
+
+utc                      2026-12-09T03:54:05Z
+repo                     /home/liskov/work/repos/naijaocr
+branch                   t461-idle-bound
+head                     c656d391e03e61757c8c267aeae1c1b4e3150ae3
+head subject             web: answer /health 503 unready when no serving sha resolves (T472)
+web/wsgi.py              97f4d82972d0d3842e3514fb2bf646a964e972037fee022e43d886c7ace3fd3d
+web/service.py           41336f301db919c658128e409d4f444bc71e1ac6691ed29544460c4d6a585f10
+scripts/serve_prod.sh    80af9e8014ae51feb19e48d5d882291e8c94c5f0c8357e899c527b69fbc06469
+
+Run 1: ready process, branch tip
+-------------------------------
+launch                   PYTHON=/home/liskov/work/repos/naijaocr/.venv/bin/python scripts/serve_prod.sh 127.0.0.1 8159
+listener pid             2178796
+stderr, from the script:
+    server: waitress
+    command: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8159 web.wsgi:application
+    INFO:waitress:Serving on http://127.0.0.1:8159
+
+request                  curl -sS --max-time 20 -D hdr -o body -w '<fmt>' http://127.0.0.1:8159/health
+code=200 bytes=132 time=0.002258
+
+response headers:
+    HTTP/1.1 200 OK
+    Content-Length: 132
+    Content-Type: application/json
+    Date: Wed, 09 Dec 2026 03:54:09 GMT
+    Server: waitress
+
+response body:
+    {"commit": "c656d391e03e61757c8c267aeae1c1b4e3150ae3", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+body bytes               132
+body sha256              7a7309ed224a61be0420364dd44ac982784055bab4070e55b49fe5ae8385a4c2
+top-level keys           commit, max_part_header_bytes, max_upload_bytes, status
+VmHWM                   22940 kB
+VmRSS                   22940 kB
+Threads                 5
+after SIGTERM            listeners on :8159 = 0
+
+Run 2: the unready path, same app with no .git above it
+------------------------------------------------------
+tree                     git archive c656d39 into /home/liskov/.hermes/cache/scratch/t477/nogit (no .git, no EC8A_COMMIT_SHA)
+listener pid             2178879
+code=503 bytes=104
+response headers:
+    HTTP/1.1 503 Service Unavailable
+    Content-Length: 104
+    Content-Type: application/json
+    Date: Wed, 09 Dec 2026 03:54:14 GMT
+    Server: waitress
+
+response body:
+    {"commit": "unknown", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "unready"}body bytes               104
+after SIGTERM            listeners on :8160 = 0

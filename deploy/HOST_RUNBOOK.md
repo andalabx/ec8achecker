@@ -10,6 +10,10 @@ byte-identical to d127ac0, so the app under the unit is the tree T447 measured.
 Artifacts: this file, `deploy/ec8achecker.service`, `requirements-prod.txt`
 Verification transcript: `reports/host_runbook_verification.txt` (section numbers below refer to it)
 
+Amended by T477 (engineering) on branch `t461-idle-bound`: section 8 now carries the `GET /health`
+readiness probe T469 proved at b5d11f9, its four body keys, and the measured peak RSS. The probe's
+raw record is `reports/health_probe.txt`. Nothing else in this file changed in that ticket.
+
 Scope: documents and config only. Nothing was installed beyond the venv T447 built, nothing was
 pushed and nothing was deployed. No host in this fleet has the layout below; the unit is a draft
 that has been parsed, not enabled.
@@ -192,6 +196,89 @@ the operator's job until something owns it.
 
 ## 8. Health check
 
+Two probes, and they answer different questions. The readiness probe (8.1) reports which release is
+running and the two caps the route enforces; the liveness one-liner (8.2) proves the socket is open
+and this app is the thing answering it. Wire 8.1 into a monitor and keep 8.2 for a quick check by
+hand and for proxies that rewrite paths.
+
+### 8.1 Readiness: `GET /health` (proved by T469)
+
+One command, and it must print `200` and a JSON body:
+
+    curl -sS --max-time 20 http://127.0.0.1:8000/health
+
+Expected response, with `Content-Type: application/json`, 132 bytes when `status` is `ok`, keys
+sorted, and `commit` the only value that changes between releases. The `Server` header is whatever
+the process was told to identify as: the unit passes `--ident=ec8achecker`, while the probe records
+quoted further down were taken from servers started without that flag and show `Server: waitress`.
+The body is identical either way.
+
+    HTTP/1.1 200 OK
+    Content-Length: 132
+    Content-Type: application/json
+    Server: ec8achecker
+
+    {"commit": "<40-hex sha of the release under current>", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+The four body keys, all of which must be present:
+
+| key | expected value | where the number comes from |
+|---|---|---|
+| `commit` | the 40-hex sha checked out at `current` | `EC8A_COMMIT_SHA` if set, else `.git/HEAD` of the release directory, resolved once at import |
+| `max_part_header_bytes` | `65536` | `MAX_PART_HEADER_BYTES` in `web/service.py`, the part header block cap in section 6 |
+| `max_upload_bytes` | `20971520` | `MAX_UPLOAD_BYTES` in `web/service.py`, the route's 20 MiB body cap in section 6 |
+| `status` | `"ok"` | literal, emitted only when a serving sha resolves |
+
+Assertion form, for a wrapper or a monitor:
+
+    test "$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health)" = 200
+
+Then check the sha against the release, because a 200 alone says nothing about which tree answered:
+
+    readlink -f /srv/ec8achecker/current      # expect /srv/ec8achecker/releases/<sha>
+    git -C /srv/ec8achecker/current rev-parse HEAD
+    curl -sS --max-time 20 http://127.0.0.1:8000/health | \
+        python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"])'
+
+The three must agree. If they do not, the process is serving a different release than the symlink
+names and section 10's start-up order was not followed.
+
+What each answer means:
+
+| result | reading |
+|---|---|
+| 200, `status` `ok`, sha agrees | serving, and this is the release it is serving |
+| 200, `status` `ok`, sha disagrees with `readlink -f current` | the worker imported a release the symlink no longer names; restart and re-check |
+| 503, `status` `unready`, `commit` `unknown` | the app is up but cannot resolve a serving sha — no readable `.git` above `web/` and no `EC8A_COMMIT_SHA`. On b5d11f9 the same condition answers 200 with `commit` `unknown`; the 503 is the behaviour the branch tip carries |
+| 404 | something answered, but not this app — wrong path, wrong port, or a proxy in front |
+| connection refused | the process is down |
+| timeout | the process is up but wedged; `--max-time` is what makes this a distinct answer from a hang |
+
+Peak memory of the process that answered, read from `/proc/<pid>/status` after one request and
+before shutdown:
+
+    VmHWM:    22976 kB   (22.4 MiB resident, the process's peak)
+    VmRSS:    22976 kB
+    Threads:  5
+
+That is one waitress process, Python 3.12.3, the pinned waitress 3.0.2, four request threads, one
+`GET /health` for its whole life — recorded by T469 at b5d11f9 in `reports/health_probe.txt`, and
+re-measured at 22,940 kB on branch-tip c656d39 in `reports/t477_health_probe_recheck.txt`. Two
+things follow for capacity:
+
+- A process that answers only `/health` costs about 22 MiB resident, which is the floor for this
+  app: interpreter, `jsonschema` and the record contract, waitress. That is not headroom to
+  subtract from the 20 MiB upload figures in section 6 — those are request-time traced peaks, not
+  process peaks, and the two are not comparable.
+- The T447 20-request run on the same entry point peaked at 24,340 kB (23.8 MiB) for the whole
+  process, so health traffic does not sit above the cost of doing the work. A readiness probe every
+  few seconds does not move this figure; the process peak is set at import.
+
+T469's record does not claim more than this: one client, one request, loopback, no concurrency, no
+keep-alive, no TLS, no proxy, no supervisor under which the figure was taken.
+
+### 8.2 Liveness: the route's own 405
+
 One command, and it must print `405`:
 
     curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/extract
@@ -205,6 +292,10 @@ connection refusal means the process is down. Exit status is meaningful too:
 Use that form in any wrapper; `curl -f` cannot be used, because 405 is an error to curl. Transcript
 §3 records the passing run. The health check is loopback-only; from another host, point it at
 whatever publishes the port and expect the same 405 unless a proxy rewrites it.
+
+This one still earns its place beside 8.1: it goes through the extract route's dispatch rather than
+the health branch, so it is the cheaper proof that the deployed app is the extract app. Neither probe
+proves extraction works — section 9's smoke test is the only check that does.
 
 ## 9. One-request smoke test
 
