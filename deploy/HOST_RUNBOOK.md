@@ -20,6 +20,12 @@ right call, and states the red run's exit 2 beside the pinned 1122-byte `f23881b
 transcripts behind that wording are in `reports/runbook_check_smoke/`. Nothing else in this file
 changed in that ticket.
 
+Amended by T506 (engineering) on branch `t490-check-smoke`: section 9 now names the exact python3.12
+invocation T500 measured for the target, gives the host path that replaces the measurement venv, and
+states that both rows of the two-interpreter matrix were green on the pinned body. The matrix is
+`reports/check_smoke_matrix.txt`; the handoff that carries it is `evidence/DEPLOY_HANDOFF_T500.md`.
+Nothing else in this file changed in that ticket.
+
 Scope: documents and config only. Nothing was installed beyond the venv T447 built, nothing was
 pushed and nothing was deployed. No host in this fleet has the layout below; the unit is a draft
 that has been parsed, not enabled.
@@ -320,6 +326,26 @@ A red run exits 2, which is make's status for a failed recipe; the script under 
 figure that moved and 2 for setup it could not get past. Either way it prints the commit it tested
 and which of the four figures moved, so a different hash means the deploy is not the tree it claims
 to be — compare `git rev-parse HEAD` before debugging the app.
+
+The target also runs under a named interpreter, which is what T500 measured. The python3.12 row of
+that matrix, exactly as run from the clone root:
+
+    make check-smoke SMOKE_ARGS="--python /home/liskov/work/t500/venv312/bin/python"
+
+That path is the interpreter the measurement used, a venv built from `requirements-prod.txt` on
+Python 3.12.3. On the host, pass the venv the unit runs instead:
+
+    make check-smoke SMOKE_ARGS="--python /srv/ec8achecker/venv/bin/python"
+
+The second row was the host's `python3`, Python 3.14.9, with the same waitress wheel unpacked onto
+`PYTHONPATH`. Both rows exited 0 with all four figures above, and both bodies were 1122 bytes with
+sha256 `f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1`; the bodies were also
+compared byte for byte and matched. The record is `reports/check_smoke_matrix.txt`.
+
+From a bare clone, pass `--python`: the script's own search finds no interpreter with waitress there
+and the run exits 2 with `smoke: no interpreter with waitress`. On the host, the
+`/srv/ec8achecker/venv` that section 2 installs satisfies that search, so the plain `make
+check-smoke` above is the operator path.
 
 The request the target sends, written out for a hand run against the service already up on the
 unit's port:

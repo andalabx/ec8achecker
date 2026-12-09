@@ -1,0 +1,32 @@
+scripts/smoke.sh --python .venv/bin/python
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           fa2a3f7b9d66 evidence: hand the deploy off at a822abf and prove section 9 names make check-smoke (T503)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/work/repos/naijaocr/.venv/bin/python 3.12.3
+  waitress           3.0.2
+  fixture            /home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            .venv/bin/python -m waitress --listen=127.0.0.1:47319 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2285969
+  bind               http://127.0.0.1:47319
+  log: INFO:waitress:Serving on http://127.0.0.1:47319
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png http://127.0.0.1:47319/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 06:08:09 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1

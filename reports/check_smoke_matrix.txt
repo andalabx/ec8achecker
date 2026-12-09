@@ -1,0 +1,158 @@
+T500: make check-smoke under python3.12 and the default python3, two-interpreter matrix
+Recorded 2026-12-09T06:37+01:00 by Liskov Anda, Member of Technical Staff, AndaLabX.
+
+RESULT
+
+The section 9 smoke target passes under both interpreters in a fresh clone at c091546. Under
+python3.12.3 the run exits 0 with status 200, Server ec8achecker, 1122 body bytes and sha256
+f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1. Under python3.14.9 the run
+exits 0 with the same four figures. The two bodies are byte-identical, so the pinned body holds
+across both interpreters rather than only matching the two numbers by coincidence. Both runs
+used waitress 3.0.2 installed from the wheel already on disk, so no network was used and no pip
+resolution touched an index.
+
+SETUP
+
+Clone path:
+  /home/liskov/work/t500/clone
+
+Clone command, run from /home/liskov/work/t500:
+  git clone /home/liskov/work/repos/naijaocr clone
+  git checkout c091546
+
+HEAD at the time of both runs:
+  c09154655456339b8ee7c2ce77361e99dda71fb9
+  evidence: hand the deploy off at ec9291b and prove check-smoke from a fresh clone (T494)
+
+The clone carried no .venv, no __pycache__ and no .pytest_cache. git status --short printed no
+lines before each run and after both. No tracked file was modified by either run.
+
+Interpreters and their dependencies:
+
+  1. /home/liskov/work/t500/venv312/bin/python, Python 3.12.3, built with /usr/bin/python3.12
+     -m venv. Dependencies installed offline from /home/liskov/.hermes/cache/scratch/t449_wheels
+     with `pip install --no-index --no-deps --find-links <dir> -r requirements-prod.txt`. The
+     file carries --require-hashes, so pip verified every wheel's sha256 before installing.
+     Result: jsonschema 4.26.0, attrs 26.1.0, jsonschema-specifications 2025.9.1, referencing
+     0.37.0, rpds-py 2026.9.1 (cp312 manylinux x86_64), typing-extensions 4.16.0, waitress
+     3.0.2. `pip check` printed "No broken requirements found."
+
+  2. /opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3.14,
+     Python 3.14.9, which is what `python3` resolves to on this host. It already carries
+     jsonschema 4.26.0 with a cp314 rpds-py. That interpreter has no pip module, so waitress
+     3.0.2 was unpacked from the same wheel into /home/liskov/work/t500/wheelsite314 with the
+     standard library's zipfile and put on PYTHONPATH for the run. Only waitress came from
+     that directory; jsonschema and rpds-py stayed the interpreter's own.
+
+The wheel in both cases:
+  /home/liskov/.hermes/cache/scratch/t449_wheels/waitress-3.0.2-py3-none-any.whl
+  sha256 c56d67fd6e87c2ee598b76abdd4e96cfad1f24cacdea5078d382b1f9d7b5ed2e
+That is the hash pinned in requirements-server.txt and requirements-prod.txt at c091546, so the
+waitress named in the deploy files is the waitress that served both runs.
+
+MATRIX
+
+  row  python  waitress  exit  status  Server       body bytes  body sha256
+  1    3.12.3  3.0.2     0     200     ec8achecker  1122        f23881b5...5363f1
+  2    3.14.9  3.0.2     0     200     ec8achecker  1122        f23881b5...5363f1
+
+  Row 1 interpreter: /home/liskov/work/t500/venv312/bin/python, Python 3.12.3, jsonschema 4.26.0.
+  Row 2 interpreter: /opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3.14,
+  Python 3.14.9, jsonschema 4.26.0. This path is the host's `python3`.
+
+Row 1 command, run from the clone root:
+  make check-smoke SMOKE_ARGS="--python /home/liskov/work/t500/venv312/bin/python"
+  Exit code 0. Last line: RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256
+  f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+Row 2 command, run from the clone root:
+  PYTHONPATH=/home/liskov/work/t500/wheelsite314 make check-smoke SMOKE_ARGS="--python /opt/hermes-agent/shared-installs/ffad2f5543956651/environments/6aa6522f7484462391de38e08287b2e6/venv/bin/python3.14"
+  Exit code 0. Last line: RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256
+  f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+Both rows ran the script's pinned path: `python -m waitress` with the unit's flags (4 threads,
+backlog 64, connection limit 64, channel timeout 30, cleanup interval 10, max body 22020096,
+max header 65536, ident ec8achecker, no exposed tracebacks) loading web.wsgi:application. The
+fixture was fixtures/sample_sheet_stub.png, sha256
+9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9, which is the file the script
+pins. The script chose a free loopback port in each run (60989 and 60053).
+
+CROSS-INTERPRETER BODY
+
+The hash lines agreeing is one check. I also compared the bodies themselves, from a second code
+path that does not use scripts/smoke.sh. A short Python driver started the same entry point
+under the same waitress flags in each interpreter, posted the fixture once, and wrote the
+response body to disk. It reported:
+
+  312: interpreter /home/liskov/work/t500/venv312/bin/python 3.12.3 status=200
+       Server=ec8achecker Content-Length=1122 bytes=1122
+       sha256=f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+  314: interpreter .../venv/bin/python3.14 3.14.9 status=200 Server=ec8achecker
+       Content-Length=1122 bytes=1122
+       sha256=f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+  byte-identical across interpreters: True
+
+The two bodies are at /home/liskov/work/t500/body_312.bin and body_314.bin, 1122 bytes each.
+The driver is /home/liskov/work/t500/capture_bodies.py. I also ran cmp on the two files and it
+reported no difference. The pinned body therefore holds under both interpreters, and the
+agreement is byte-level, not just count-and-hash level.
+
+THE DEFAULT TARGET IN A FRESH CLONE
+
+`make check-smoke` with no SMOKE_ARGS, the way the runbook names it, exits 2 in this clone:
+
+  scripts/smoke.sh
+  smoke: no interpreter with waitress; pass --python /srv/ec8achecker/venv/bin/python
+  make: *** [Makefile:47: check-smoke] Error 2
+
+That is the script doing its job, not a regression. Its interpreter search is .venv in the tree
+first, then python3.12, then python3. A fresh clone has no .venv, and neither the host's
+python3.12 nor its python3 has waitress installed. On the deployed host the service runbook
+installs requirements-prod.txt into /srv/ec8achecker/venv, which the error message names, so
+the operator's path is unchanged. Anyone running the target from a bare clone must pass
+--python, as rows 1 and 2 do.
+
+FINDINGS
+
+The pinned section 9 body does not depend on the interpreter in the range tested. 3.12.3 and
+3.14.9 produce the same 1122 bytes with the same hash, from the same fixture, through the same
+waitress release and the unit's flags.
+
+The dependency that made the 3.12 row need setup was not waitress but jsonschema: web.wsgi
+imports it, and the first attempt under a bare 3.12 venv died with "No module named
+'jsonschema'" before waitress bound a socket. That is why the 3.12 venv was built from
+requirements-prod.txt rather than with waitress alone. A row that installs only waitress will
+fail at startup with exit 2, not with a smoke mismatch.
+
+VERIFICATION STATUS
+
+Verified: both rows exit 0 with all four figures matching section 9's pins, measured twice by
+two code paths, in a clone at c091546 with a clean working tree. Verified: waitress 3.0.2 came
+from the wheel whose sha256 is pinned in the deploy requirements, with no network access.
+Verified: the four figures are unchanged from the T490 and T494 runs, which used the repository
+.venv at 3.12.3.
+
+Not verified: no interpreter version between 3.12.3 and 3.14.9 was exercised, and no platform
+other than this Linux x86_64 host.
+
+WHAT REMAINS
+
+Nothing for this ticket. If the matrix is to cover the deployed host, the same command with
+--python /srv/ec8achecker/venv/bin/python on ec9291b would close that gap; that is a deploy-host
+run and out of scope here.
+
+WHAT WAS NOT DONE
+
+No push, no deploy, no service restart, no change to the repository's tracked files, no pip
+against a package index. The repository working tree was not touched; this report is the only
+file written under it.
+
+ARTEFACTS
+
+  /home/liskov/work/repos/naijaocr/reports/check_smoke_matrix.txt   this report
+  /home/liskov/work/t500/smoke_312.txt     full transcript, row 1
+  /home/liskov/work/t500/smoke_314.txt     full transcript, row 2
+  /home/liskov/work/t500/smoke_default.txt full transcript, no-argument run
+  /home/liskov/work/t500/capture_bodies.py independent body-capture driver
+  /home/liskov/work/t500/body_312.bin, body_314.bin    the two bodies compared
+  /home/liskov/work/t500/clone             the clone at c091546
