@@ -52,6 +52,12 @@ can tell one release from the next without reading a log. Twenty-first, `POST /h
 health route's own 405 with `Allow: GET` and never reaches the extractor, and a path that is
 neither route is still the 404 it was before the probe existed.
 
+A sixth group is what the probe answers when it cannot name a sha (T472). Twenty-second, a
+declared `EC8A_COMMIT_SHA` makes it answer 200 with that sha, which is how an install without
+git metadata says which release it is. Twenty-third, a resolver that raises makes it answer
+503 with `status: "unready"` and `commit: "unknown"`, because a 200 from a process that cannot
+say what it is running passes a readiness check for no release at all.
+
 Runnable with `python -m pytest` or `python -m unittest discover -s tests`.
 """
 
@@ -60,6 +66,7 @@ import copy
 import hashlib
 import http.client
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -692,7 +699,7 @@ class PartHeaderBoundTest(unittest.TestCase):
 
 
 class HealthRouteTest(unittest.TestCase):
-    """The readiness probe: one GET, three keys, and no way into the extract route.
+    """The readiness probe: one GET, three keys, a 503 when the commit is unknown.
 
     A deploy had no way to ask a running worker which release it is: the app served one path
     and named no commit. `GET /health` answers that question and reports the two request
@@ -752,6 +759,53 @@ class HealthRouteTest(unittest.TestCase):
             self.assertTrue(body["commit"], "commit is empty")
         else:
             self.assertEqual(head, body["commit"])
+
+    def test_health_is_ready_with_the_declared_commit(self):
+        """A process told its sha answers 200 with that sha, not with a local guess."""
+        sha = "8d4f0c1e2b3a59687c6d5e4f30219a8b7c6d5e4f"
+
+        # An install without git metadata has no other source for the commit, so this is
+        # how a probe on that host names its release. The resolver runs under the same
+        # environment the import reads.
+        with mock.patch.dict(os.environ, {"EC8A_COMMIT_SHA": sha}):
+            self.assertEqual(sha, web_service.serving_commit())
+
+            with mock.patch.object(web_service, "SERVING_COMMIT", sha):
+                status, body, headers = self.call("/health")
+
+        self.assertEqual(200, status)
+        self.assertEqual("application/json", headers.get("Content-Type"))
+        self.assertEqual(sha, body["commit"])
+        self.assertEqual("ok", body["status"])
+        for key in self.KEYS:
+            self.assertIn(key, body)
+
+    def test_health_is_unready_when_no_sha_resolves(self):
+        """A resolver that cannot read a sha is 503 unready, not 200 over a placeholder."""
+        # Nothing is declared, so the resolver has to read the checkout, and it is made to
+        # raise the error an unreadable `.git` raises.
+        environ = {
+            key: value for key, value in os.environ.items() if key != "EC8A_COMMIT_SHA"
+        }
+        resolver = mock.Mock(side_effect=OSError("no .git above this module"))
+
+        with mock.patch.dict(os.environ, environ, clear=True):
+            with mock.patch.object(web_service, "_git_dir", resolver):
+                unresolved = web_service.serving_commit()
+                self.assertEqual("unknown", unresolved)
+                # The route answers from the value the import would have stored.
+                with mock.patch.object(web_service, "SERVING_COMMIT", unresolved):
+                    status, body, headers = self.call("/health")
+
+        self.assertEqual(503, status)
+        self.assertEqual("application/json", headers.get("Content-Type"))
+        self.assertEqual("unready", body["status"])
+        self.assertEqual("unknown", body["commit"])
+        # The limits are reported either way: the process enforces them whether or not it
+        # can name its release, and a probe reads both from the same body.
+        self.assertEqual(MAX_UPLOAD_BYTES, body["max_upload_bytes"])
+        self.assertEqual(web_service.MAX_PART_HEADER_BYTES, body["max_part_header_bytes"])
+        self.assertEqual(set(self.KEYS) | {"status"}, set(body))
 
     def test_post_health_is_not_the_extract_route(self):
         seen = []

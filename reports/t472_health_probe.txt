@@ -1,0 +1,40 @@
+run at 2026-12-09T03:31:40Z
+tree: b5d11f9 reports: record the T464 probe against 5d3845a, health sha and detached checkout + this ticket's uncommitted changes
+
+A. checkout with a declared sha, the install-without-git case:
+   $ cd /home/liskov/work/repos/naijaocr
+   $ EC8A_COMMIT_SHA=5f1e2d3c4b5a69788796a5b4c3d2e1f00a1b2c3d python3.12 -m web.wsgi 127.0.0.1 8131
+   $ curl -sS -i http://127.0.0.1:8131/health
+HTTP/1.0 200 OK
+Date: Wed, 09 Dec 2026 03:31:40 GMT
+Server: WSGIServer/0.2 CPython/3.12.3
+Content-Type: application/json
+Content-Length: 132
+
+{"commit": "5f1e2d3c4b5a69788796a5b4c3d2e1f00a1b2c3d", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+B. copy of web/ and reader/ with no .git above it, the unresolved case:
+   $ cd ~/.hermes/cache/scratch/t472_nogit   # cp -r of web/ and reader/ only
+   $ python3.12 -m web.wsgi 127.0.0.1 8132
+   $ curl -sS -i http://127.0.0.1:8132/health
+HTTP/1.0 503 Service Unavailable
+Date: Wed, 09 Dec 2026 03:31:40 GMT
+Server: WSGIServer/0.2 CPython/3.12.3
+Content-Type: application/json
+Content-Length: 104
+
+{"commit": "unknown", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "unready"}
+
+C. checkout with .git present and nothing declared, the deployed case:
+   $ cd /home/liskov/work/repos/naijaocr
+   $ env -u EC8A_COMMIT_SHA python3.12 -m web.wsgi 127.0.0.1 8133
+   $ curl -sS -i http://127.0.0.1:8133/health
+HTTP/1.0 200 OK
+Date: Wed, 09 Dec 2026 03:31:54 GMT
+Server: WSGIServer/0.2 CPython/3.12.3
+Content-Type: application/json
+Content-Length: 132
+
+{"commit": "b5d11f9ce3d00520e0430b30cd26c255c9224f1b", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+   $ git rev-parse HEAD
+b5d11f9ce3d00520e0430b30cd26c255c9224f1b

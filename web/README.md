@@ -34,11 +34,14 @@ that arrive pass 20 MiB, or when one part's header block passes `MAX_PART_HEADER
 for a path that is neither route.
 
 `GET /health` is the readiness probe. It answers `200` with `commit`, `max_upload_bytes`,
-`max_part_header_bytes` and `status: "ok"`, and it reads no body, so it answers while an upload
-is in flight. `commit` is the sha this process is serving: `EC8A_COMMIT_SHA` when the unit sets
-it, otherwise `.git/HEAD` of the checkout the module was imported from, and `"unknown"` when
-neither is readable. `POST /health` is `405` with `Allow: GET`; it is not the extract route and
-never reaches the reader.
+`max_part_header_bytes` and `status: "ok"` when it can name the release, and `503` with
+`status: "unready"` and `commit: "unknown"` when it cannot, carrying both limits either way. It
+reads no body, so it answers while an upload is in flight. `commit` is the sha this process is
+serving: `EC8A_COMMIT_SHA` when the unit sets it, otherwise `.git/HEAD` of the checkout the
+module was imported from, and `"unknown"` when neither is readable. A probe that answered `200`
+over `"unknown"` would pass for a process that cannot say what it is running, so that case is
+the `503`. `POST /health` is `405` with `Allow: GET`; it is not the extract route and never
+reaches the reader.
 
 The two 413s are different keys on purpose: `too_large` is about the request, `image_too_large`
 is about the image the header describes. `image_unreadable` is the 415: the bytes carry no

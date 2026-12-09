@@ -1,0 +1,87 @@
+run at 2026-12-09T03:31:15Z
+tree: b5d11f9 reports: record the T464 probe against 5d3845a, health sha and detached checkout  (web/service.py and web/README.md stashed: the source is unchanged)
+working tree:  M tests/test_web_http.py;
+Python 3.12.3
+$ python3.12 -m unittest tests.test_web_http.HealthRouteTest -v
+test_health_is_ready_with_the_declared_commit (tests.test_web_http.HealthRouteTest.test_health_is_ready_with_the_declared_commit)
+A process told its sha answers 200 with that sha, not with a local guess. ... 127.0.0.1 - - [09/Dec/2026 04:31:15] "GET /health HTTP/1.1" 200 132
+ok
+test_health_is_unready_when_no_sha_resolves (tests.test_web_http.HealthRouteTest.test_health_is_unready_when_no_sha_resolves)
+A resolver that cannot read a sha is 503 unready, not 200 over a placeholder. ... 127.0.0.1 - - [09/Dec/2026 04:31:15] "GET /health HTTP/1.1" 200 99
+FAIL
+test_health_reports_the_commit_and_both_limits (tests.test_web_http.HealthRouteTest.test_health_reports_the_commit_and_both_limits) ... 127.0.0.1 - - [09/Dec/2026 04:31:15] "GET /health HTTP/1.1" 200 132
+ok
+test_post_health_is_not_the_extract_route (tests.test_web_http.HealthRouteTest.test_post_health_is_not_the_extract_route) ... 127.0.0.1 - - [09/Dec/2026 04:31:15] "POST /health HTTP/1.1" 405 70
+127.0.0.1 - - [09/Dec/2026 04:31:16] "GET /healthz HTTP/1.1" 404 50
+ok
+
+======================================================================
+FAIL: test_health_is_unready_when_no_sha_resolves (tests.test_web_http.HealthRouteTest.test_health_is_unready_when_no_sha_resolves)
+A resolver that cannot read a sha is 503 unready, not 200 over a placeholder.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/liskov/work/repos/naijaocr/tests/test_web_http.py", line 800, in test_health_is_unready_when_no_sha_resolves
+    self.assertEqual(503, status)
+AssertionError: 503 != 200
+
+----------------------------------------------------------------------
+Ran 4 tests in 1.569s
+
+FAILED (failures=1)
+exit status 1
+
+$ make check
+Python 3.14.9
+python3 -m unittest tests/test_record_schema.py tests/test_reader_extract.py tests/test_image_budget.py tests/test_hostile_fixtures.py tests/test_web_http.py tests/test_web_error_keys.py tests/test_wsgi_entry.py
+............127.0.0.1 - - [09/Dec/2026 04:31:17] "POST /extract HTTP/1.1" 413 212
+.127.0.0.1 - - [09/Dec/2026 04:31:17] "POST /extract HTTP/1.1" 413 212
+127.0.0.1 - - [09/Dec/2026 04:31:17] "POST /extract HTTP/1.1" 413 303
+127.0.0.1 - - [09/Dec/2026 04:31:17] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [09/Dec/2026 04:31:18] "POST /extract HTTP/1.1" 400 89
+.127.0.0.1 - - [09/Dec/2026 04:31:18] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [09/Dec/2026 04:31:18] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [09/Dec/2026 04:31:18] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [09/Dec/2026 04:31:19] "POST /extract HTTP/1.1" 400 89
+127.0.0.1 - - [09/Dec/2026 04:31:19] "POST /extract HTTP/1.1" 400 89
+....127.0.0.1 - - [09/Dec/2026 04:31:19] "POST /extract HTTP/1.1" 413 82
+.127.0.0.1 - - [09/Dec/2026 04:31:19] "POST /extract HTTP/1.1" 422 116
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 422: 'Unprocessable Content'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+.127.0.0.1 - - [09/Dec/2026 04:31:20] "POST /extract HTTP/1.1" 422 164
+.127.0.0.1 - - [09/Dec/2026 04:31:20] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [09/Dec/2026 04:31:20] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [09/Dec/2026 04:31:20] "POST /extract HTTP/1.1" 200 1122
+.127.0.0.1 - - [09/Dec/2026 04:31:21] "POST /extract HTTP/1.1" 413 81
+.127.0.0.1 - - [09/Dec/2026 04:31:21] "GET /health HTTP/1.1" 200 132
+.127.0.0.1 - - [09/Dec/2026 04:31:21] "GET /health HTTP/1.1" 200 99
+F127.0.0.1 - - [09/Dec/2026 04:31:21] "GET /health HTTP/1.1" 200 132
+.127.0.0.1 - - [09/Dec/2026 04:31:21] "POST /health HTTP/1.1" 405 70
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 405: 'Method Not Allowed'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+127.0.0.1 - - [09/Dec/2026 04:31:22] "GET /healthz HTTP/1.1" 404 50
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 404: 'Not Found'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+.127.0.0.1 - - [09/Dec/2026 04:31:22] "POST /extract HTTP/1.1" 413 84
+.......127.0.0.1 - - [09/Dec/2026 04:31:23] "POST /extract HTTP/1.1" 422 164
+/opt/hermes-agent/shared-tools/python-3.14.9+20261021-linux-x64/lib/python3.14/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 422: 'Unprocessable Content'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+.127.0.0.1 - - [09/Dec/2026 04:31:23] "POST /extract HTTP/1.1" 422 116
+.127.0.0.1 - - [09/Dec/2026 04:31:23] "POST /extract HTTP/1.1" 422 145
+.127.0.0.1 - - [09/Dec/2026 04:31:24] "POST /extract HTTP/1.1" 422 150
+..
+======================================================================
+FAIL: test_health_is_unready_when_no_sha_resolves (tests.test_web_http.HealthRouteTest.test_health_is_unready_when_no_sha_resolves)
+A resolver that cannot read a sha is 503 unready, not 200 over a placeholder.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/liskov/work/repos/naijaocr/tests/test_web_http.py", line 800, in test_health_is_unready_when_no_sha_resolves
+    self.assertEqual(503, status)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+AssertionError: 503 != 200
+
+----------------------------------------------------------------------
+Ran 42 tests in 7.389s
+
+FAILED (failures=1)
+make: *** [Makefile:22: check] Error 1
+exit status 2

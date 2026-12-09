@@ -41,8 +41,11 @@ apart.
 `GET /health` is the readiness probe and the only other route: 200 with the commit this
 process serves and the two request limits this module enforces, as JSON. The commit is read
 once at import from the environment or the checkout, so the probe answers what a deploy needs
-to tell one release from the next. It takes no body and touches no file per request. Every
-other path is still 404, and a method a route does not take is still its own 405.
+to tell one release from the next. A process that resolved no sha is not ready: it answers
+503 with `status: "unready"` and `commit: "unknown"`, because a 200 from a process that cannot
+say what it is running passes a readiness check for no release at all. Both answers carry the
+two limits, take no body and touch no file per request. Every other path is still 404, and a
+method a route does not take is still its own 405.
 
 Standard library only in this module. The route is a plain WSGI callable, the multipart
 framing is scanned here, and `wsgiref.simple_server` is the development server. The only
@@ -164,10 +167,16 @@ SERVING_COMMIT = serving_commit()
 
 
 def _health_payload():
-    """What the probe reports: the serving commit and both limits this module enforces."""
+    """What the probe reports: the serving commit and both limits this module enforces.
+
+    `status` follows the commit: `ok` when the process can name the sha it serves, `unready`
+    when it cannot, which is the 503 the route answers. The limits are in both answers,
+    because the process enforces them whether or not it knows its own release.
+    """
+    resolved = SERVING_COMMIT not in ("", UNKNOWN_COMMIT)
     return {
-        "status": "ok",
-        "commit": SERVING_COMMIT,
+        "status": "ok" if resolved else "unready",
+        "commit": SERVING_COMMIT or UNKNOWN_COMMIT,
         "max_upload_bytes": MAX_UPLOAD_BYTES,
         "max_part_header_bytes": MAX_PART_HEADER_BYTES,
     }
@@ -577,7 +586,12 @@ def make_app(*, extractor=stub_extract):
                     f"{HEALTH_ROUTE} accepts GET only",
                     extra_headers=[("Allow", "GET")],
                 )
-            return _json_response(start_response, "200 OK", _health_payload())
+            payload = _health_payload()
+            # 200 only when the process can name the release it serves. `unknown` is not a
+            # release a deploy can confirm, so that answer is 503: readiness here means the
+            # process is the commit it says it is, not merely that it is up.
+            status = "200 OK" if payload["status"] == "ok" else "503 Service Unavailable"
+            return _json_response(start_response, status, payload)
 
         if path != ROUTE:
             return _error(start_response, "404 Not Found", "not_found", "no such route")
