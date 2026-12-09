@@ -1,0 +1,61 @@
+T490 — make check-smoke, red run against a mutated record fixture
+date:    2026-12-09T05:44:17+01:00
+host:    Linux 6.8.0-147-generic x86_64
+repo:    /home/liskov/work/repos/naijaocr
+branch:  t490-check-smoke
+commit:  dfb116c5743db0923de0054c2c7b9c39b45dfe74
+
+The route must still answer 200 here, so the mutation cannot break the record contract.
+Only sheet_id moves, from 024-13-04-006 to 024-13-04-007; the body keeps its 1122 bytes
+and the run can only go red on sha256. The record is written outside the repo, so the
+tree under test stays clean.
+
+--- mutation
+mutation: sheet_id 024-13-04-006 -> 024-13-04-007
+written:  /home/liskov/.hermes/cache/scratch/t490-mut.W7Qomv/sample_record_mutated.json (1755 bytes)
+
+--- diff against fixtures/sample_record.json
+103c103
+<   "sheet_id": "024-13-04-006",
+---
+>   "sheet_id": "024-13-04-007",
+
+--- command: make check-smoke SMOKE_ARGS="--record-fixture /home/liskov/.hermes/cache/scratch/t490-mut.W7Qomv/sample_record_mutated.json"
+scripts/smoke.sh --record-fixture /home/liskov/.hermes/cache/scratch/t490-mut.W7Qomv/sample_record_mutated.json
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           dfb116c5743d reports: record the T485 smoke pass and the hash-only failure (T485)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/work/repos/naijaocr/.venv/bin/python 3.12.3
+  waitress           3.0.2
+  fixture            /home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+  record fixture     /home/liskov/.hermes/cache/scratch/t490-mut.W7Qomv/sample_record_mutated.json (not the pinned fixtures/sample_record.json)
+
+== 1. server
+  command            /home/liskov/work/repos/naijaocr/.venv/bin/python -c <launcher: waitress.serve(web.wsgi.application) with the unit's adjustments>
+  pid                2218417
+  bind               http://127.0.0.1:49777
+  log: INFO:waitress:Serving on http://127.0.0.1:49777
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png http://127.0.0.1:49777/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 04:44:17 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    FAIL     60f620dffb428e7473992642247cdedc5aa1979d631170328fe6aa7234f96682  (expected f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1)
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-007  status COMPLETE
+
+RESULT FAIL — 1 of 4 checks did not match section 9's figures
+  the route answered 200 with a different body: compare dfb116c5743d before debugging the app
+make: *** [Makefile:47: check-smoke] Error 1
+
+exit:   2
+make:   exited non-zero as intended
