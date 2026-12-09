@@ -1,0 +1,51 @@
+T485 — scripts/smoke.sh, negative run against a mutated fixture
+date:    2026-12-09T05:35:01+01:00
+host:    Linux 6.8.0-147-generic x86_64
+repo:    /home/liskov/work/repos/naijaocr
+branch:  t485-smoke
+
+The stub extractor returns fixtures/sample_record.json and ignores the uploaded image,
+so the body is moved by mutating that record, not the PNG. The mutation keeps the
+record inside the contract on purpose: the route must still answer 200, so the run can
+only go red on the body hash.
+
+--- mutation
+mutation: sheet_id 024-13-04-006 -> 024-13-04-007
+written:  /tmp/t485-mut.YLlu/sample_record_mutated.json (1755 bytes)
+
+--- command: scripts/smoke.sh --record-fixture /tmp/t485-mut.YLlu/sample_record_mutated.json
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           c2ffb91fcce9 smoke: script the section 9 request with its four figures pinned (T485)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/work/repos/naijaocr/.venv/bin/python 3.12.3
+  waitress           3.0.2
+  fixture            /home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+  record fixture     /tmp/t485-mut.YLlu/sample_record_mutated.json (not the pinned fixtures/sample_record.json)
+
+== 1. server
+  command            /home/liskov/work/repos/naijaocr/.venv/bin/python -c <launcher: waitress.serve(web.wsgi.application) with the unit's adjustments>
+  pid                2211402
+  bind               http://127.0.0.1:52677
+  log: INFO:waitress:Serving on http://127.0.0.1:52677
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png http://127.0.0.1:52677/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 04:35:02 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    FAIL     60f620dffb428e7473992642247cdedc5aa1979d631170328fe6aa7234f96682  (expected f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1)
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-007  status COMPLETE
+
+RESULT FAIL — 1 of 4 checks did not match section 9's figures
+  the route answered 200 with a different body: compare c2ffb91fcce9 before debugging the app
+
+exit:   1
