@@ -230,9 +230,9 @@ row>..<this row>`, with edda3d3 standing in for the first row.
 
 1+1+2+1+2+3+4+5 = **19**, which is `git rev-list --count edda3d3..t600-bearer-early-reject eb44827`.
 The branch alone is 18, because eb44827 is a second leaf above the b33055a fork and contributes one
-commit the chain does not contain. The commit carrying this document sits above e7cd51b, taking the
-last row to 6 and the union to 20, and the ancestry transcript that follows it takes the last row to
-7 and the union to 21, so every commit in the set is still counted exactly once by the column.
+commit the chain does not contain. The three commits this ticket leaves above e7cd51b - this
+document, the ancestry transcript, and the correction that follows them - take the last row to 8 and
+the union to 22, so every commit in the set is still counted exactly once by the column.
 
 Push order is the eight refspecs above, trunk first, leaves last:
 
@@ -295,7 +295,7 @@ Run in the clean clone of section 4, before this document's commit, where the br
 
 And after this document's commit, in a fresh clone of the branch taken once the commit exists, so the
 tip is above e7cd51b by one rather than level with it. The transcript is
-`evidence/t625_ancestry_after.txt`, committed with this document; the commands are:
+`evidence/t625_ancestry_after.txt`, committed as the child of this document's commit; the commands are:
 
     $ git clone --no-hardlinks -b t600-bearer-early-reject /home/liskov/work/repos/naijaocr clone2
     $ cd clone2 && git rev-parse HEAD
