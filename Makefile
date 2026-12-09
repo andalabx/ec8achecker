@@ -5,6 +5,12 @@
 # the three T377 hostile fixtures against that budget and the production WSGI entry point,
 # under the standard library runner only (no pytest dependency), and exits non-zero if any
 # test fails.
+#
+# `make check-smoke` runs the section 9 smoke test added in T485, so the runbook's one
+# request is one word away from the test suite instead of a script an operator has to
+# remember. It starts waitress on a free loopback port, posts the sample sheet once, and
+# compares status, Server header, byte count and sha256 against the figures pinned in
+# scripts/smoke.sh. Nothing is deployed and no fixed port is used.
 
 PYTHON ?= python3
 
@@ -27,3 +33,15 @@ check:
 .PHONY: check-matrix
 check-matrix:
 	scripts/check_pillow_matrix.sh
+
+# `make check-smoke` runs the section 9 request through scripts/smoke.sh and exits with its
+# status, so a figure that no longer matches the pinned body is a red make target. The
+# script picks the first interpreter that can import waitress (.venv, python3.12, python3);
+# pass --python through SMOKE_ARGS to override that. SMOKE_ARGS is the only way to reach the
+# script's negative run, which is how the red path was proved:
+#   make check-smoke SMOKE_ARGS="--record-fixture /tmp/mutated_record.json"
+SMOKE_ARGS ?=
+
+.PHONY: check-smoke
+check-smoke:
+	scripts/smoke.sh $(SMOKE_ARGS)
