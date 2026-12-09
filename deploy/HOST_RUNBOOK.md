@@ -14,6 +14,12 @@ Amended by T477 (engineering) on branch `t461-idle-bound`: section 8 now carries
 readiness probe T469 proved at b5d11f9, its four body keys, and the measured peak RSS. The probe's
 raw record is `reports/health_probe.txt`. Nothing else in this file changed in that ticket.
 
+Amended by T496 (engineering) on branch `t490-check-smoke`: section 9 now names `make check-smoke` as
+the first command, keeps `scripts/smoke.sh` as the direct fallback with one line on when each is the
+right call, and states the red run's exit 2 beside the pinned 1122-byte `f23881b5` body. The
+transcripts behind that wording are in `reports/runbook_check_smoke/`. Nothing else in this file
+changed in that ticket.
+
 Scope: documents and config only. Nothing was installed beyond the venv T447 built, nothing was
 pushed and nothing was deployed. No host in this fleet has the layout below; the unit is a draft
 that has been parsed, not enabled.
@@ -299,28 +305,48 @@ proves extraction works — section 9's smoke test is the only check that does.
 
 ## 9. One-request smoke test
 
-From the release directory, on the host, with the fixture that is in the repo:
+From the release directory, on the host, with the fixture that is in the repo, run the target:
 
     cd /srv/ec8achecker/current
+    make check-smoke
+
+That target is this section in one word: it starts `web.wsgi:application` under waitress with this
+unit's flags on a free loopback port, sends the one request below, and compares the answer to the
+four figures pinned in `scripts/smoke.sh`. Pass condition: exit 0, and
+
+    200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+A red run exits 2, which is make's status for a failed recipe; the script under it exits 1 for a
+figure that moved and 2 for setup it could not get past. Either way it prints the commit it tested
+and which of the four figures moved, so a different hash means the deploy is not the tree it claims
+to be — compare `git rev-parse HEAD` before debugging the app.
+
+The request the target sends, written out for a hand run against the service already up on the
+unit's port:
+
     curl -sS -D /tmp/smoke.hdr -o /tmp/smoke.json -w '%{http_code}\n' \
         -X POST -F image=@fixtures/sample_sheet_stub.png http://127.0.0.1:8000/extract
     sha256sum /tmp/smoke.json
 
-Pass condition: `200`, `Server: ec8achecker`, and
-
-    1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+Its pass condition is the same: `200`, `Server: ec8achecker`, 1122 bytes, that sha256.
 
 That body is the record for sheet `024-13-04-006`, status `COMPLETE`, with keys `checks`, `fields`,
 `first_seen`, `image_sha256`, `provenance`, `rows`, `sheet_id`, `status`, `unread_rows`. The same
 bytes and the same hash were recorded by T432, T440 and T447, so a different hash means the deploy
 is not the tree it claims to be — compare `git rev-parse HEAD` before debugging the app.
 
-`scripts/smoke.sh` is the two commands above with the four figures pinned: it starts
-`web.wsgi:application` under waitress with this unit's flags on a free loopback port, sends the one
-request, and exits 0 only when the answer is `200`, `Server: ec8achecker`, 1122 bytes and that
-sha256. It prints the commit it tested and, on a red run, which of the four figures moved. Run it
-instead of transcribing by hand. `reports/t485_smoke_pass.txt` and `reports/t485_smoke_fail.txt` are
-a passing run and a run against a mutated fixture, the second exiting 1 on the hash alone.
+`scripts/smoke.sh` is the two commands above with the four figures pinned, and is what the target
+runs: it starts `web.wsgi:application` under waitress with this unit's flags on a free loopback
+port, sends the one request, and exits 0 only when the answer is `200`, `Server: ec8achecker`, 1122
+bytes and that sha256. `reports/t485_smoke_pass.txt` and `reports/t485_smoke_fail.txt` are a passing
+run and a run against a mutated fixture, the second exiting 1 on the hash alone.
+
+Use the target whenever the tree has its `Makefile` and an interpreter that can import waitress;
+call `scripts/smoke.sh` directly when you need the script's own exit code, which separates a figure
+mismatch (1) from a setup failure (2), or a flag the target cannot reach — `--python`, `--port`,
+`--fixture`, or `--record-fixture`, the last reachable through the target only as
+`make check-smoke SMOKE_ARGS="--record-fixture <path>"`. The target is the operator path; the hand
+`curl` above needs a service already up on the unit's port, and the target does not.
 
 The extractor behind the route is still `stub_extract`: a 200 proves the upload arrived, was
 bounded, went through the route and satisfied the contract. It does not prove a sheet was read.
