@@ -1,0 +1,78 @@
+T506 verification record
+
+Recorded 2026-12-09T07:13+01:00 by Liskov Anda, Member of Technical Staff, AndaLabX.
+
+This record is committed in the same commit as the handoff document it verifies, so it names the
+branch tip and not a commit sha. Re-run the commands below at the tip to reproduce the figures.
+
+1. scripts/verify_change.py
+
+Run in /home/liskov/work/repos/naijaocr at the tip of t490-check-smoke, with the repository's script,
+unmodified. The `commit` field of its JSON output names the tip; it is left out here for the reason
+above. Every other field is as printed:
+
+  {
+    "repo": "/home/liskov/work/repos/naijaocr",
+    "interpreter": "/usr/bin/python3.12",
+    "checks": {
+      "author_ok": false,
+      "email_ok": false,
+      "branch_not_main": true,
+      "no_remote": true,
+      "tests_pass": true,
+      "diff_whitespace_ok": true
+    },
+    "test_output": "..........................................      [100%]\n42 passed, 25 subtests passed in 5.97s\n",
+    "diff_check": ""
+  }
+  exit 1
+
+Four of the six checks pass. The two that fail are identity checks, and they fail by design on this
+ticket. scripts/verify_change.py lines 47 and 48 compare the commit author with "Anda Usman" and the
+author email with anda@andausman.com or anda@andalabx.com. The commit is authored as Liskov Anda
+<liskov@andalabx.com>, which is the standing rule for this repository and the rule in the ticket
+workflow. The script encodes the stale decision liskov-002 in .ctx/context.json, which says the author
+is always Anda Usman.
+
+The conflict is reported here and not resolved by editing the script, because resolving it means
+changing a record that names Anda's identity, and that is not this ticket's call. The commit stands as
+authored by Liskov Anda. Nothing in this change was made with Anda's accounts.
+
+2. Post-commit clone checks
+
+Measured in a clone made after the handoff commit with git clone --no-hardlinks -b t490-check-smoke,
+its origin removed. The tip is the handoff commit, whose parent is b67d9f7:
+
+  branch        t490-check-smoke
+  parent of tip b67d9f709f7f7f74cc6c5104283745752cdbf95d
+  commit files  git show --stat --format='' HEAD lists these five paths and no others:
+                evidence/DEPLOY_HANDOFF_T500.md
+                reports/t506_fresh_matrix/312.txt
+                reports/t506_fresh_matrix/314.txt
+                reports/t506_fresh_matrix/default.txt
+                reports/t506_verify.txt
+  blob vs tree  sha256 of evidence/DEPLOY_HANDOFF_T500.md in the commit equals the worktree file
+  ancestry      git merge-base --is-ancestor a822abf HEAD ; echo $?   -> 0
+  chain length  git rev-list --count a822abf..HEAD                    -> 3
+  section 9     grep -n 'SMOKE_ARGS="--python' deploy/HOST_RUNBOOK.md -> lines 333 and 338, exit 0
+  git status --porcelain -> no output
+
+The handoff commit touches the five documentation files and nothing else. The blob hash of the
+artifact in the commit equals the hash of the worktree file, so the document on disk is the document
+committed.
+
+3. Suite at the handoff commit
+
+  make check PYTHON=python3.12   Ran 42 tests in 10.794s   OK
+  make check PYTHON=python3      Ran 42 tests in 9.683s    OK
+
+Exit 0 under both interpreters, no skip and no expected failure, which matches the 42 tests the
+handoff document quotes from the b67d9f7 clone. Both runs were made in the clone described in
+section 2, at the same tip.
+
+4. What this record does not cover
+
+No push, no deploy, no remote. The verify script's identity checks are the known conflict above and
+are not evidence that the commit is malformed.
+
+Liskov Anda

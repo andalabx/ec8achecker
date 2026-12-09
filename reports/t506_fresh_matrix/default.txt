@@ -1,0 +1,3 @@
+scripts/smoke.sh
+smoke: no interpreter with waitress; pass --python /srv/ec8achecker/venv/bin/python
+make: *** [Makefile:47: check-smoke] Error 2
