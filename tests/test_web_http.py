@@ -40,6 +40,12 @@ image part after it is the one the reader gets. Seventeenth, a base64-encoded pa
 decodes to the same bytes, as it did through `get_payload(decode=True)`. Eighteenth, the
 temp file is removed when the body is refused.
 
+A fourth group is the part header block's own ceiling (T456). Nineteenth, a 70,087 B header
+block — the size T449's runbook measured as admitted, because the old check compared the read
+buffer to the cap before each 64 KiB fill and a block that arrives with its terminator inside
+the second fill never met the comparison — is refused with the 413 `too_large` the route
+documents for a request that is too large, not carried into a 200.
+
 Runnable with `python -m pytest` or `python -m unittest discover -s tests`.
 """
 
@@ -628,6 +634,54 @@ class StreamedBodyTest(unittest.TestCase):
         self.assertEqual(MAX_UPLOAD_BYTES + 1, stream.offset)
         # The temp file written before the refusal is gone with the request.
         self.assertEqual(before, self.temp_leftovers())
+
+
+class PartHeaderBoundTest(unittest.TestCase):
+    """The part header block is bounded by the bytes of the block, not by the read buffer.
+
+    The ceiling is a property of the message: a part header is a few hundred bytes, and a
+    block past `MAX_PART_HEADER_BYTES` is a request that is too large, so it takes the
+    request-level 413 `too_large` the README documents.
+    """
+
+    # T449's HOST_RUNBOOK measured this block as admitted (200) against the old check. The
+    # old check was `len(reader.buffer) > MAX_PART_HEADER_BYTES` on a buffer holding at
+    # most one 64 KiB chunk: 65,536 is not greater than 65,536, so the second fill lands,
+    # the terminator is found inside it, and the header is returned without any comparison.
+    ADMITTED_HEADER_BYTES = 70_087
+
+    def header_block(self, size):
+        """A header block of exactly `size` bytes for the `image` part, one long line."""
+        first = (
+            b'Content-Disposition: form-data; name="image"; filename="sheet.png"\r\n'
+            b"Content-Type: image/png\r\n"
+            b"X-Pad: "
+        )
+        self.assertLess(len(first), size)
+        return first + b"a" * (size - len(first))
+
+    def test_a_70087_byte_part_header_block_is_413_too_large(self):
+        header = self.header_block(self.ADMITTED_HEADER_BYTES)
+        self.assertEqual(70_087, len(header))
+        boundary = BOUNDARY.encode("utf-8")
+        body = (
+            b"--" + boundary + b"\r\n" + header + b"\r\n\r\n"
+            + IMAGE_PATH.read_bytes() + b"\r\n--" + boundary + b"--\r\n"
+        )
+
+        status, payload = post_with_declared_length(
+            make_app(extractor=stub_extract), len(body), body
+        )
+
+        # 413 `too_large` is the documented answer for a request too large to frame, and
+        # the same key the 20 MiB body cap uses. Before the fix this came back 200 with the
+        # fixture record, which says the upload was read off a header block no client of
+        # this route has any reason to send.
+        self.assertEqual(413, status)
+        self.assertEqual("too_large", payload["error"])
+        self.assertEqual({"error", "message"}, set(payload))
+        self.assertIn(str(web_service.MAX_PART_HEADER_BYTES), payload["message"])
+        self.assertNotIn("fields", payload)
 
 
 if __name__ == "__main__":

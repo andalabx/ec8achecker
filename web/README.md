@@ -26,8 +26,9 @@ close delimiter, `error: "short_body"` when it ends before the declared `Content
 `error: "no_image_part"` when there is no `image` file part and `error: "empty_image"` when
 that part is empty; `415` when the body is not multipart; `411` when `Content-Length` is
 absent or not a number and the server has not signalled a terminated stream; `413` with
-`error: "too_large"` when a declared length is below 1 or over 20 MiB, or when the bytes
-that arrive pass 20 MiB; `405` for a method other than POST; `404` for any other path.
+`error: "too_large"` when a declared length is below 1 or over 20 MiB, when the bytes
+that arrive pass 20 MiB, or when one part's header block passes `MAX_PART_HEADER_BYTES`
+(64 KiB); `405` for a method other than POST; `404` for any other path.
 
 The two 413s are different keys on purpose: `too_large` is about the request, `image_too_large`
 is about the image the header describes. `image_unreadable` is the 415: the bytes carry no

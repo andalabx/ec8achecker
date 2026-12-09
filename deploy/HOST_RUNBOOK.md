@@ -138,7 +138,7 @@ Both sides are listed, because a limit the client never meets is not a limit.
 | request body | 20,971,520 B (20 MiB) | route, `web/service.py` `MAX_UPLOAD_BYTES`, counted as bytes arrive and checked against `Content-Length` | 413, JSON `{"error": "too_large"}` | transcript §5, 20,971,521 B body → 413 `too_large` |
 | request body | 22,020,096 B (21 MiB) | waitress `--max-request-body-size` | 413, plain text `Request Entity Too Large / exceeds max_body of 22020096` | transcript §5, 22,020,098 B body → 413 plain text |
 | request headers | 65,536 B total | waitress `--max-request-header-size` | 431, plain text `Request Header Fields Too Large / exceeds max_header of 65536` | transcript §5b, 70 KiB of headers → 431 |
-| part header block | nominal 65,536 B | route, `MAX_PART_HEADER_BYTES`, checked before each 64 KiB fill | 400 `truncated_body` | transcript §5c: a 70,087 B block was **admitted** (200), a 200,087 B block got 400 |
+| part header block | 65,536 B (64 KiB) per block, at most | route, `MAX_PART_HEADER_BYTES`, counted as the block is read and checked before each byte is kept | 413, JSON `{"error": "too_large"}` | T456: 65,536 B → 200, 65,537 B → 413 `too_large`, 70,087 B → 413 `too_large` |
 | idle connection | 30 s inactive, reaped within 10 s | waitress `--channel-timeout` + `--cleanup-interval` | connection closed, no response | transcript §6, closed after 39.1 s |
 | wall-clock request deadline | none anywhere in this stack | — | nothing | see section 12 |
 | image pixel budget | 40,000,000 px, 20,000 px per side | route via `reader.MAX_IMAGE_PIXELS` / `MAX_IMAGE_SIDE`, from the header, before decode | 413, JSON `{"error": "image_too_large"}` | T447 probe, reports/extract_load20_waitress.txt |
@@ -150,14 +150,15 @@ documents is what a client actually receives. A body over 21 MiB is refused by t
 the app sees it, with a plain-text 413 that carries no error key; a client that needs the JSON
 contract must stay at or under 20 MiB.
 
-Two honest defects in the table:
+One defect in the table, and one entry T456 closed:
 
-- The part header block cap does not hold at 64 KiB. `_read_part_headers` compares the buffer to
-  `MAX_PART_HEADER_BYTES` only when the terminator is not yet in the buffer, so a block that
-  arrives in the same 64 KiB fill as its terminator passes. Measured: 70,087 B admitted, 200,087 B
-  refused. The route still refuses the oversized case with `truncated_body`, which is the same key
-  it uses for a body that ends early — a client cannot tell which fact about the request it broke.
-  The body cap bounds the damage; this is a code fix, not a config fix, and is out of scope here.
+- ~~The part header block cap does not hold at 64 KiB.~~ Closed by T456. `_read_part_headers`
+  now counts the bytes of the block as it takes them and refuses the byte past
+  `MAX_PART_HEADER_BYTES`, so the cap holds whatever fill the terminator arrives in: 65,536 B is
+  admitted, 65,537 B is 413 `too_large`. The refusal is the request-level `too_large` and no
+  longer `truncated_body`, so a client can tell an oversized header block from a body that ends
+  early. Measured in `evidence/part_header_bound.md`; the 70,087 B block that transcript §5c
+  recorded as admitted (200) is 413 `too_large` on this tree.
 - There is no wall-clock request deadline in waitress 3.0.2 and none in the route. `channel-timeout`
   closes connections that are idle, so a slow but progressing upload is never timed out, and a
   request that stalls in the extractor is not killed. A deadline has to come from a proxy in front

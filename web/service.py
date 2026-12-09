@@ -21,7 +21,8 @@ it is there, and a server that signals `wsgi.input_terminated` is read to the ca
 declared length at all. A read that ends before the declared length is 400 `short_body`.
 
 The same pass scans the multipart framing: the part headers are parsed from at most
-`MAX_PART_HEADER_BYTES` and the bytes of the `image` part go straight into the file
+`MAX_PART_HEADER_BYTES`, counted as the block is read, and a block past that is refused with
+413 `too_large` before it is kept; the bytes of the `image` part go straight into the file
 `reader.extract` is given, as they arrive. Nothing is spooled — the body is never written to
 disk and read again — so an admitted upload is one pass and one temp file, and the process
 holds one read chunk plus one delimiter, not a copy of the body. The body is required to end
@@ -69,7 +70,8 @@ MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 READ_CHUNK_BYTES = 64 * 1024
 # One part's header block. A real MIME part header is a few hundred bytes; this is the
 # point past which the bytes on either side of the blank line are not a part this route
-# can frame, so the body is refused rather than buffered indefinitely.
+# can frame, so the body is refused with 413 `too_large` rather than buffered further. It
+# is a ceiling on the bytes of the block as they are counted, not on a read buffer.
 MAX_PART_HEADER_BYTES = 64 * 1024
 
 
@@ -104,10 +106,11 @@ class _Refused(Exception):
 def _truncated():
     """The one refusal every unframeable body gets.
 
-    A body that stops before the close delimiter, a body with no boundary at all, a
-    delimiter line followed by something that is neither CRLF nor `--`, and a header block
-    past `MAX_PART_HEADER_BYTES` are all the same fact about the request: the bytes do not
-    end where the multipart message says they do.
+    A body that stops before the close delimiter, a body with no boundary at all and a
+    delimiter line followed by something that is neither CRLF nor `--` are all the same
+    fact about the request: the bytes do not end where the multipart message says they do.
+    A part header block past `MAX_PART_HEADER_BYTES` is not this fact and does not come
+    here; it frames, and it is refused as `too_large` by `_part_header_too_large`.
     """
     return _Refused(
         "400 Bad Request", "truncated_body", "body ended before the multipart close delimiter"
@@ -315,16 +318,50 @@ def _stream_until(reader, needle, sink):
             return False
 
 
+def _part_header_too_large():
+    """The refusal for one part's header block past `MAX_PART_HEADER_BYTES`.
+
+    It is the request-level 413 `too_large` and not `_truncated`: the body frames exactly
+    as the message says it does, and the block the client sent is larger than this route
+    will carry, which is the same fact the 20 MiB body cap reports and a different fact
+    from a body that stops before its close delimiter.
+    """
+    return _Refused(
+        "413 Content Too Large",
+        "too_large",
+        f"multipart part header block exceeds {MAX_PART_HEADER_BYTES} bytes",
+    )
+
+
 def _read_part_headers(reader):
-    """Read one part's header block up to the blank line; None when the body ends first."""
+    """Read one part's header block up to the blank line; None when the body ends first.
+
+    The ceiling is on the bytes of this block, counted as they are taken, and not on the
+    read buffer. The buffer holds one 64 KiB chunk, so a block that arrives in the same
+    fill as its own terminator never met a comparison made against the whole buffer: the
+    block was returned before the buffer was ever larger than the cap. Here every byte is
+    added to `header` and the limit is checked before it is kept, so the block this
+    function can hold never passes `MAX_PART_HEADER_BYTES`, and one that would is refused
+    at the byte it passes it.
+    """
+    header = bytearray()
     while True:
         index = reader.buffer.find(b"\r\n\r\n")
         if index != -1:
-            header = bytes(reader.buffer[:index])
+            block = bytes(reader.buffer[:index])
             del reader.buffer[: index + 4]
-            return header
-        if len(reader.buffer) > MAX_PART_HEADER_BYTES:
-            raise _truncated()
+            if len(header) + len(block) > MAX_PART_HEADER_BYTES:
+                raise _part_header_too_large()
+            header += block
+            return bytes(header)
+        # No blank line yet. Keep all but the last three bytes, because the terminator can
+        # straddle the chunk boundary; what is kept is checked against the cap first.
+        if len(reader.buffer) > 3:
+            block = bytes(reader.buffer[:-3])
+            del reader.buffer[:-3]
+            if len(header) + len(block) > MAX_PART_HEADER_BYTES:
+                raise _part_header_too_large()
+            header += block
         if not reader.fill():
             return None
 
