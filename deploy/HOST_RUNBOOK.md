@@ -31,6 +31,12 @@ Amended by T521 (engineering) on branch `t521-smoke-matrix`: section 9 now names
 output measured at 3fad1d9. The row script is `scripts/check_smoke_matrix.sh` and the transcripts
 are in `reports/t521_smoke_matrix/`. Nothing else in this file changed in that ticket.
 
+Amended by T541 (engineering) on branch `t541-tunnel-runbook`: section 10.1 is new and carries the
+cold start, probe, kill and restart commands for the public quick tunnel that T538 scripted, with
+the pid and URL file paths and the one cold start measured from no tunnel process; section 12 gains
+one line for what that tunnel does not cover. The transcript is `reports/tunnel_coldstart.txt`.
+Nothing else in this file changed in that ticket.
+
 Scope: documents and config only. Nothing was installed beyond the venv T447 built, nothing was
 pushed and nothing was deployed. No host in this fleet has the layout below; the unit is a draft
 that has been parsed, not enabled.
@@ -452,6 +458,140 @@ else), then `/srv/ec8achecker/venv/bin/python -m pip check` and
 `ls -l /srv/ec8achecker/current` (a symlink pointing at a missing release looks exactly like a
 broken app).
 
+### 10.1 The public quick tunnel: cold start, kill, restart
+
+The unit above is loopback only (section 12). What publishes the app beyond the host today is a
+cloudflared quick tunnel in front of `127.0.0.1:8140`, started by `scripts/tunnel_restart.sh` (T538,
+sha256 `97fb6a19d76092c6deabbcdd2cb7b599b6e1311efb3581f5e4030dfc7ddcd52c`). It needs no Cloudflare
+account, no named tunnel and no DNS record, so it changes nothing about the org; what it gives up
+for that is a hostname that is different at every start and dies with the process.
+
+The script records what an operator needs to find the tunnel again, under the state directory:
+
+    $STATE_DIR/tunnel.pid              cloudflared pid of the running tunnel
+    $STATE_DIR/tunnel_url.txt          public base URL, https://<name>.trycloudflare.com
+    $STATE_DIR/tunnel_url.prev.txt     URL of the tunnel the last stop killed
+    $STATE_DIR/tunnel_origin.pid       waitress pid, written only when the script started the origin
+    $STATE_DIR/tunnel_cloudflared.log  cloudflared log of the current tunnel
+    $STATE_DIR/tunnel_origin.log       waitress stdout and stderr
+    $STATE_DIR/tunnel_probe_body.txt   body of the last `probe`
+    $STATE_DIR/tunnel_probe_head.txt   headers of the last `probe`
+
+`$STATE_DIR` is `<repo>/reports` by default. Set `EC8A_STATE_DIR` on a host: the release tree is
+read-only to the service user (section 3), so pid and URL files written into it would fail, and
+runtime state does not belong in a release directory in any case. All eight paths are in
+`.gitignore` for the same reason — they are state, not evidence.
+
+The commands, from the repository root:
+
+    scripts/tunnel_restart.sh state      # url, pid, and the origin's own /health code
+    scripts/tunnel_restart.sh start      # cold start: origin if :8140 is down, then the tunnel
+    scripts/tunnel_restart.sh probe      # GET <url>/health, retry, require 200 and the expected commit
+    scripts/tunnel_restart.sh stop       # TERM the recorded pid, KILL after 15 s, drop pid and URL
+    scripts/tunnel_restart.sh restart    # stop, then start
+
+A cold start is `state` then `start`, and it is cold in both senses: nothing is listening on
+`$EC8A_ORIGIN_PORT`, and no cloudflared is running for it. `start` brings up the origin first
+(`python -m waitress --listen=127.0.0.1:$EC8A_ORIGIN_PORT web.wsgi:application`, from
+`EC8A_SERVE_DIR`), waits for its `/health` to answer 200, then launches cloudflared and waits up to
+`EC8A_URL_WAIT` seconds for a `https://…trycloudflare.com` line in the log. If either step fails it
+exits non-zero and says which, so `start` is safe to read as a pass/fail on the pair.
+
+Knobs, all environment, none of them needed for the default run:
+
+| variable | default | why an operator changes it |
+|---|---|---|
+| `EC8A_SERVE_DIR` | `/home/liskov/work/t538-origin` | the release the origin serves; on a host `/srv/ec8achecker/current` |
+| `EC8A_ORIGIN_PORT` | `8140` | any free loopback port; the unit's port is 8000 |
+| `EC8A_STATE_DIR` | `<repo>/reports` | a writable state directory on a host |
+| `PYTHON` | `<repo>/.venv/bin/python` | the interpreter with waitress, on a host `/srv/ec8achecker/venv/bin/python` |
+| `CLOUDFLARED` | `cloudflared` on `PATH`, else `/tmp/cloudflared` | an installed binary |
+| `EC8A_EXPECT_COMMIT` | `edda3d3ee3c845ee00a4414fb71a355417229707` | the sha `probe` requires; set it per release, the default is the tree T538 and T541 measured |
+| `EC8A_URL_WAIT` | `60` | seconds `start` waits for the URL line |
+| `EC8A_PROBE_TRIES` | `24` | 5 s apart, so 2 minutes of retries in `probe` |
+
+The host form of a cold start, with the paths section 3 and section 4 build:
+
+    EC8A_ORIGIN_PORT=8000 \
+    EC8A_SERVE_DIR=/srv/ec8achecker/current \
+    EC8A_STATE_DIR=/var/lib/ec8achecker/tunnel \
+    PYTHON=/srv/ec8achecker/venv/bin/python \
+    CLOUDFLARED=/usr/local/bin/cloudflared \
+    EC8A_EXPECT_COMMIT=$(git -C /srv/ec8achecker/current rev-parse HEAD) \
+    scripts/tunnel_restart.sh start
+    EC8A_STATE_DIR=/var/lib/ec8achecker/tunnel \
+    EC8A_EXPECT_COMMIT=$(git -C /srv/ec8achecker/current rev-parse HEAD) \
+    scripts/tunnel_restart.sh probe
+
+`EC8A_EXPECT_COMMIT` is the 40-hex sha `probe` requires in the body, so it is
+`git rev-parse HEAD` of the release `current` points at, not the path `readlink -f current` prints —
+the probe matches a sha, and a path would fail every time. The state directory has to be named on
+every call, because each invocation reads the knobs afresh; a wrapper script is the way to avoid
+repeating it.
+
+Expect the first requests after `start` to fail. cloudflared prints the URL once Cloudflare has
+issued the hostname, and the name does not resolve for a while after that: on the measured cold
+start the first `curl` was `exit 6, Could not resolve host`, and `probe` needed 13 attempts (about
+65 s) before the same URL answered. `probe` exists for that window; a bare `curl` immediately after
+`start` is expected to fail and is not a failed start.
+
+`probe` does what section 8.1 says a health check must do: it asserts 200 **and** that the body's
+`commit` is `EC8A_EXPECT_COMMIT`, then leaves the headers and body in the two
+`tunnel_probe_*` files. A 200 with the wrong sha fails the probe, which is the case worth catching
+— the tunnel up, the origin answering, and a release serving that is not the one you started.
+
+Measured cold start and restart, 2026-12-09, transcript `reports/tunnel_coldstart.txt`.
+Preconditions: no cloudflared for :8140, nothing listening on :8140 (`state` printed `url none`,
+`pid none`, `origin http 000`), origin tree `/home/liskov/work/t538-origin` at
+`edda3d3ee3c845ee00a4414fb71a355417229707`, cloudflared 2026.12.0, waitress 3.0.2 on Python
+3.12.3.
+
+    $ scripts/tunnel_restart.sh start
+    starting origin: .venv/bin/python -m waitress --listen=127.0.0.1:8140 web.wsgi:application
+    origin up, pid 2456665, serving commit edda3d3ee3c845ee00a4414fb71a355417229707
+    cloudflared pid 2456683
+    url https://meetings-chicago-invalid-educated.trycloudflare.com recorded in reports/tunnel_url.txt
+    pid 2456683 recorded in reports/tunnel.pid
+    exit 0
+
+    $ scripts/tunnel_restart.sh probe
+    attempt 13: HTTP 200 from https://meetings-chicago-invalid-educated.trycloudflare.com/health
+    body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536,
+           "max_upload_bytes": 20971520, "status": "ok"}
+    commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+    exit 0
+
+    $ scripts/tunnel_restart.sh stop
+    TERM to cloudflared pid 2456683
+    pid 2456683 gone after 1s
+    exit 0
+    $ curl -sS -o /dev/null -w '%{http_code}\n' https://meetings-chicago-invalid-educated.trycloudflare.com/health
+    530
+
+    $ scripts/tunnel_restart.sh restart
+    no pid recorded in reports/tunnel.pid; nothing to stop
+    origin already answering on 127.0.0.1:8140
+    cloudflared pid 2457508
+    url https://nutrition-patricia-suburban-ted.trycloudflare.com recorded in reports/tunnel_url.txt
+    pid 2457508 recorded in reports/tunnel.pid
+    exit 0
+
+    $ scripts/tunnel_restart.sh probe
+    attempt 13: HTTP 200 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health
+    body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536,
+           "max_upload_bytes": 20971520, "status": "ok"}
+    commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+    exit 0
+
+Both incarnations answered on their own URL with the same serving commit, the two pids and URLs
+differ, and the killed URL answered 530, so the second `200` is a new tunnel and not the first one
+still up. `stop` refuses to signal a pid unless `/proc/<pid>/cmdline` still contains `cloudflared`,
+so a pid file surviving a reboot cannot take an unrelated process down.
+
+What this does not do: it is not a unit, nothing restarts it after a reboot or a crash, it has no
+`Restart=`, and the hostname changes at every `start`. A hostname that survives needs a named tunnel
+and a Cloudflare account, which is an org change and is not in this runbook.
+
 ## 11. Rollback
 
 Releases are directories under `/srv/ec8achecker/releases`, `current` is a symlink, and the venv
@@ -494,6 +634,9 @@ Keep the last two releases and delete older ones by hand; nothing prunes them.
 - Cleanup of `/tmp/naijaocr-upload-*` after a hard kill.
 - Any systemd start, any `systemctl enable`, any restart policy under real load: the unit has been
   parsed and its command line has been run by hand, nothing more.
+- A supervised public front. Section 10.1's quick tunnel terminates TLS at Cloudflare's edge and is
+  the only public path measured here, but it is a script, not a unit: no `Restart=`, no start at
+  boot, and a new hostname at every `start`, so nothing can hold it in a DNS record or a monitor.
 
 ## 13. Re-running the verification
 

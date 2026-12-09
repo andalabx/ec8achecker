@@ -1,0 +1,245 @@
+T541: a cold start of the public tunnel from no tunnel process, then a kill and a restart
+==========================================================================================
+
+Result
+------
+
+Started with nothing running for this app on :8140 — no cloudflared, no waitress, `state` printing
+`url none`, `pid none`, `origin http 000` — one `scripts/tunnel_restart.sh start` brought up the
+origin and a new quick tunnel, and `GET /health` through the public URL returned HTTP 200 with
+commit `edda3d3ee3c845ee00a4414fb71a355417229707`. I then killed that tunnel, saw its URL answer
+530, and ran `restart`: a different pid published a different hostname, and `GET /health` through it
+returned HTTP 200 with the same commit. Both transcripts are below, in order. The uninterrupted
+output they are copied from is `reports/tunnel_coldstart_raw.log`, 160 lines.
+
+Scope
+-----
+
+    repo                 /home/liskov/work/repos/naijaocr
+    branch, HEAD         t541-tunnel-runbook, 10880cac4eee825aaf12f8ad04c6acc6353767b4
+                         (the T538 tip: the tunnel script, its report and its raw log)
+    script under test    scripts/tunnel_restart.sh, unchanged from T538, sha256
+                         97fb6a19d76092c6deabbcdd2cb7b599b6e1311efb3581f5e4030dfc7ddcd52c
+    origin tree served   /home/liskov/work/t538-origin, detached at
+                         edda3d3ee3c845ee00a4414fb71a355417229707
+    origin interpreter   .venv/bin/python, Python 3.12.3, waitress 3.0.2
+    origin socket        127.0.0.1:8140 (loopback only; the tunnel is the only public path)
+    tunnel binary        /tmp/cloudflared, cloudflared 2026.12.0 (built 2026-12-03)
+    state directory      reports/ (the script's default for this repo)
+    measured            2026-12-09T09:38:55Z to 09:41:09Z
+
+No Cloudflare account, no named tunnel, no DNS record, no Tailscale, no org change. Nothing was
+pushed to a remote and no systemd unit was installed or enabled.
+
+Preconditions: the deck cleared
+-------------------------------
+
+T538 left a tunnel (pid 2442234) and an origin (pid 2439761) running on :8140. I stopped both
+before the cold start, so the start below starts every piece:
+
+    2026-12-09T09:38:55Z TERM to cloudflared pid 2442234
+    2026-12-09T09:38:56Z pid 2442234 gone after 1s
+                        exit=0
+    2026-12-09T09:38:56Z $ kill -TERM 2439761
+                        origin pid 2439761 gone from the process table: yes
+
+    $ ps -eo pid,cmd | grep cloudflared | grep -v grep | grep 8140 || echo 'no cloudflared for 8140'
+    no cloudflared for 8140
+
+    $ curl -sS -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:8140/health
+    curl: (7) Failed to connect to 127.0.0.1 port 8140 after 0 ms: Couldn't connect to server
+    000 (connection refused)
+
+    $ ss -ltn | grep ':8140' || echo 'nothing listening on 8140'
+    nothing listening on 8140
+
+    $ scripts/tunnel_restart.sh state
+    url    none
+    pid    none
+    origin 127.0.0.1:8140 http 000
+
+Three cloudflared processes for other ports (8091, 8092, 8000) predate this ticket and were not
+touched.
+
+Transcript 1: cold start
+------------------------
+
+2026-12-09T09:38:56Z to 09:40:02Z.
+
+    $ scripts/tunnel_restart.sh start
+    starting origin: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress
+                     --listen=127.0.0.1:8140 web.wsgi:application (cwd /home/liskov/work/t538-origin)
+    origin up, pid 2456665, serving commit edda3d3ee3c845ee00a4414fb71a355417229707
+    starting tunnel: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate
+                     --protocol http2
+    cloudflared pid 2456683, log /home/liskov/work/repos/naijaocr/reports/tunnel_cloudflared.log
+    url https://meetings-chicago-invalid-educated.trycloudflare.com recorded in
+        reports/tunnel_url.txt
+    pid 2456683 recorded in reports/tunnel.pid
+    exit=0
+
+The two state files, and the processes behind them:
+
+    $ cat reports/tunnel.pid          $ cat reports/tunnel_url.txt
+    2456683                           https://meetings-chicago-invalid-educated.trycloudflare.com
+
+    $ tr '\0' ' ' < /proc/$(tr -dc '0-9' <reports/tunnel.pid)/cmdline
+    /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2
+    --loglevel info
+
+    $ ss -ltnp | grep ':8140'
+    LISTEN 0 1024 127.0.0.1:8140 0.0.0.0:* users:(("python",pid=2456665,fd=6))
+
+    $ curl -sS -i --max-time 20 "$(cat reports/tunnel_url.txt)/health"
+    curl: (6) Could not resolve host: meetings-chicago-invalid-educated.trycloudflare.com
+    exit=6
+
+That failure is the quick tunnel's normal warm-up, not a failed start: cloudflared prints the
+hostname before Cloudflare's DNS answers for it. `probe` is the command that waits it out:
+
+    $ scripts/tunnel_restart.sh probe
+    attempt 1 ... attempt 12: HTTP 000 from
+        https://meetings-chicago-invalid-educated.trycloudflare.com/health, retrying in 5s
+    attempt 13: HTTP 200 from https://meetings-chicago-invalid-educated.trycloudflare.com/health
+    body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536,
+           "max_upload_bytes": 20971520, "status": "ok"}
+    commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+    exit=0
+
+So the cold start took 5 s to record a URL and 66 s from `start` to a 200 through it. The headers from
+the last `probe`, taken at 09:42:24 on the same tunnel after the assertions below and saved by the
+script in `reports/tunnel_probe_head.txt`:
+
+    HTTP/2 200
+    date: Wed, 09 Dec 2026 09:42:24 GMT
+    content-type: application/json
+    content-length: 132
+    cf-ray: a6730f41fc1d63f4-LHR
+    cf-cache-status: DYNAMIC
+    server: cloudflare
+
+(The body is 132 bytes and carries all four keys section 8.1 lists, `commit` included.)
+
+Kill
+----
+
+2026-12-09T09:40:02Z.
+
+    $ scripts/tunnel_restart.sh stop
+    TERM to cloudflared pid 2456683
+    pid 2456683 gone after 1s
+    exit=0
+    pid 2456683 in the process table: no
+
+    $ curl -sS -o /dev/null -w '%{http_code}\n' --max-time 20 \
+        https://meetings-chicago-invalid-educated.trycloudflare.com/health
+    530
+
+530 is Cloudflare answering for a hostname with no tunnel behind it, so the URL died with the
+process. The origin was left up, which is why `restart` below reports it already answering.
+
+Transcript 2: restart
+---------------------
+
+2026-12-09T09:40:04Z to 09:41:09Z.
+
+    $ scripts/tunnel_restart.sh restart
+    no pid recorded in /home/liskov/work/repos/naijaocr/reports/tunnel.pid; nothing to stop
+    origin already answering on 127.0.0.1:8140
+    starting tunnel: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate
+                     --protocol http2
+    cloudflared pid 2457508, log /home/liskov/work/repos/naijaocr/reports/tunnel_cloudflared.log
+    url https://nutrition-patricia-suburban-ted.trycloudflare.com recorded in
+        reports/tunnel_url.txt
+    pid 2457508 recorded in reports/tunnel.pid
+    exit=0
+
+    $ scripts/tunnel_restart.sh state
+    url    https://nutrition-patricia-suburban-ted.trycloudflare.com
+    pid    2457508
+    origin 127.0.0.1:8140 http 200
+
+    $ tr '\0' ' ' < /proc/$(tr -dc '0-9' <reports/tunnel.pid)/cmdline
+    /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2
+    --loglevel info
+
+    $ scripts/tunnel_restart.sh probe
+    attempt 1 ... attempt 12: HTTP 000 from
+        https://nutrition-patricia-suburban-ted.trycloudflare.com/health, retrying in 5s
+    attempt 13: HTTP 200 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health
+    body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536,
+           "max_upload_bytes": 20971520, "status": "ok"}
+    commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+    exit=0
+
+`restart` reported "nothing to stop" because the kill above had already removed the pid file; the
+stop half of `restart` had nothing left to kill and the start half ran from the same cold state the
+first transcript started from. What it proves is the replacement: the pid and the URL both changed
+and the new URL is the one that answered.
+
+The two incarnations
+--------------------
+
+    tunnel pid  origin pid  public url                                            /health
+    2456683     2456665     https://meetings-chicago-invalid-educated.trycloudflare.com
+                                                                                   200, edda3d3 (cold start)
+                            -> killed: pid gone, url 530
+    2457508     2456665     https://nutrition-patricia-suburban-ted.trycloudflare.com
+                                                                                   200, edda3d3 (restart)
+
+    pid differs from the cold-start pid: yes
+    url differs from the cold-start url: yes
+
+Red path: a 200 with the wrong serving commit
+---------------------------------------------
+
+`probe` asserts the sha, not only the status. The same live tunnel, with a wrong expectation:
+
+    $ EC8A_EXPECT_COMMIT=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef scripts/tunnel_restart.sh probe
+    attempt 1: HTTP 200 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health
+    body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", ...}
+    error: health answered 200 but the commit is not deadbeef...: {"commit": "edda3d3ee...", ...}
+    exit=1
+
+and with the real value, `exit=0` again. So a green `probe` means "this URL answered 200 and the
+release answering is the one named", which is what a 200 alone does not say.
+
+State at the time of writing (2026-12-09T09:42:29Z): origin pid 2456665 on 127.0.0.1:8140, tunnel
+pid 2457508, URL https://nutrition-patricia-suburban-ted.trycloudflare.com, `GET /health` 200 with
+commit edda3d3. I left it running so that URL can be checked; `scripts/tunnel_restart.sh stop`
+stops it.
+
+What changed in the repository
+------------------------------
+
+    deploy/HOST_RUNBOOK.md         new section 10.1: the state file paths, the five commands, the
+                                   knobs, the host form of a cold start, the DNS warm-up window,
+                                   and both transcripts above; one line added to section 12 for
+                                   what the tunnel does not cover; amendment note at the top
+    reports/tunnel_coldstart.txt   this report
+    reports/tunnel_coldstart_raw.log   the uninterrupted output, 160 lines
+
+The script is unchanged: `git diff 10880ca -- scripts/tunnel_restart.sh` is empty, and its sha256
+matches the one T538 recorded. No source file changed, nothing was installed, nothing was pushed,
+and no systemd unit was touched.
+
+Verified by execution on this host: a cold start with no cloudflared and no origin on :8140;
+`start` exit 0 with both pids and both state files written; `GET /health` through the new public
+URL 200 with commit edda3d3; `stop` exit 0 with the pid gone from `/proc` and the URL answering 530;
+`restart` exit 0 with a new pid and a new URL, and `GET /health` 200 with the same commit; the
+probe's sha assertion failing (`exit=1`) on a wrong expected commit and passing on the right one;
+`bash -n` on the script; the runbook's headings still number 1 to 14 in order after the insert.
+
+Not verified:
+
+- `/extract` through the tunnel. Only `/health` was requested, which is what the ticket asked for.
+- The host form of the commands in section 10.1: `/srv/ec8achecker`, `/var/lib/ec8achecker/tunnel`
+  and an installed `cloudflared` do not exist on this machine, so that block is written from the
+  script's own defaults and is not measured. What is measured is the same script on this host's
+  paths.
+- Survival of a reboot, or any supervision: the script starts a process, it is not a unit, and each
+  start issues a new hostname.
+- `make check` was not run: this ticket changes one markdown file and adds two report files, and no
+  Python or shell file. T538 recorded the suite green under python3.12 (42 tests, OK).
+
+Liskov Anda

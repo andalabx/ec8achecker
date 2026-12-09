@@ -1,0 +1,160 @@
+2026-12-09T09:38:55Z | == preconditions ==
+2026-12-09T09:38:55Z | $ git rev-parse --abbrev-ref HEAD; git rev-parse HEAD
+2026-12-09T09:38:55Z | exit=0
+t541-tunnel-runbook
+10880cac4eee825aaf12f8ad04c6acc6353767b4
+2026-12-09T09:38:55Z | $ sha256sum scripts/tunnel_restart.sh
+2026-12-09T09:38:55Z | exit=0
+97fb6a19d76092c6deabbcdd2cb7b599b6e1311efb3581f5e4030dfc7ddcd52c  scripts/tunnel_restart.sh
+2026-12-09T09:38:55Z | $ git -C /home/liskov/work/t538-origin rev-parse HEAD
+2026-12-09T09:38:55Z | exit=0
+edda3d3ee3c845ee00a4414fb71a355417229707
+2026-12-09T09:38:55Z | $ /tmp/cloudflared --version
+2026-12-09T09:38:55Z | exit=0
+cloudflared version 2026.12.0 (built 2026-12-03-14:52 UTC)
+2026-12-09T09:38:55Z | $ ps -eo pid,cmd | grep -E 'cloudflared|waitress' | grep -v grep
+2026-12-09T09:38:55Z | exit=0
+1602851 /tmp/cloudflared tunnel --url http://127.0.0.1:8092 --no-autoupdate --protocol http2
+1603130 /tmp/cloudflared tunnel --url http://127.0.0.1:8091 --no-autoupdate --protocol http2
+2403025 .venv/bin/python -m waitress --listen=127.0.0.1:8000 web.wsgi:application
+2403109 ./cloudflared tunnel --url http://127.0.0.1:8000 --no-autoupdate --logfile /home/liskov/.hermes/cache/scratch/t530_tunnel_live.log --loglevel info
+2439761 /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+2442234 /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2 --loglevel info
+2026-12-09T09:38:55Z | == clearing the deck: stop the T538 tunnel and the origin it fronts ==
+2026-12-09T09:38:55Z | $ scripts/tunnel_restart.sh stop
+2026-12-09T09:38:55Z TERM to cloudflared pid 2442234
+2026-12-09T09:38:56Z pid 2442234 gone after 1s
+2026-12-09T09:38:56Z | exit=0
+2026-12-09T09:38:56Z | $ kill -TERM 2439761
+2026-12-09T09:38:56Z | exit=0
+2026-12-09T09:38:56Z | origin pid 2439761 gone from the process table: yes
+2026-12-09T09:38:56Z | no cloudflared for :8140 and nothing on :8140:
+2026-12-09T09:38:56Z | $ ps -eo pid,cmd | grep cloudflared | grep -v grep | grep 8140 || echo 'no cloudflared for 8140'
+2026-12-09T09:38:56Z | exit=0
+no cloudflared for 8140
+2026-12-09T09:38:56Z | $ curl -sS -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:8140/health || echo ' (connection refused)'
+2026-12-09T09:38:56Z | exit=0
+curl: (7) Failed to connect to 127.0.0.1 port 8140 after 0 ms: Couldn't connect to server
+000 (connection refused)
+2026-12-09T09:38:56Z | $ ss -ltn | grep ':8140' || echo 'nothing listening on 8140'
+2026-12-09T09:38:56Z | exit=0
+nothing listening on 8140
+2026-12-09T09:38:56Z | $ scripts/tunnel_restart.sh state
+2026-12-09T09:38:56Z url    none
+2026-12-09T09:38:56Z pid    none
+2026-12-09T09:38:56Z origin 127.0.0.1:8140 http 000
+2026-12-09T09:38:56Z | exit=0
+2026-12-09T09:38:56Z | == TRANSCRIPT 1: cold start ==
+2026-12-09T09:38:56Z | $ scripts/tunnel_restart.sh start
+2026-12-09T09:38:56Z starting origin: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8140 web.wsgi:application (cwd /home/liskov/work/t538-origin)
+2026-12-09T09:38:57Z origin up, pid 2456665, serving commit edda3d3ee3c845ee00a4414fb71a355417229707
+2026-12-09T09:38:57Z starting tunnel: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2
+2026-12-09T09:38:57Z cloudflared pid 2456683, log /home/liskov/work/repos/naijaocr/reports/tunnel_cloudflared.log
+2026-12-09T09:39:01Z url https://meetings-chicago-invalid-educated.trycloudflare.com recorded in /home/liskov/work/repos/naijaocr/reports/tunnel_url.txt
+2026-12-09T09:39:01Z pid 2456683 recorded in /home/liskov/work/repos/naijaocr/reports/tunnel.pid
+2026-12-09T09:39:01Z | exit=0
+2026-12-09T09:39:01Z | state after start:
+2026-12-09T09:39:01Z | $ scripts/tunnel_restart.sh state
+2026-12-09T09:39:02Z url    https://meetings-chicago-invalid-educated.trycloudflare.com
+2026-12-09T09:39:02Z pid    2456683
+2026-12-09T09:39:02Z origin 127.0.0.1:8140 http 200
+2026-12-09T09:39:02Z | exit=0
+2026-12-09T09:39:02Z | pid file reports/tunnel.pid: 2456683
+2026-12-09T09:39:02Z | url file reports/tunnel_url.txt: https://meetings-chicago-invalid-educated.trycloudflare.com
+2026-12-09T09:39:02Z | process behind the recorded pid:
+2026-12-09T09:39:02Z | $ tr '\0' ' ' < /proc/$(tr -dc '0-9' <reports/tunnel.pid)/cmdline
+2026-12-09T09:39:02Z | exit=0
+/tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2 --loglevel info 
+2026-12-09T09:39:02Z | $ ss -ltnp | grep ':8140'
+2026-12-09T09:39:02Z | exit=0
+LISTEN 0      1024                                127.0.0.1:8140       0.0.0.0:*    users:(("python",pid=2456665,fd=6))                          
+2026-12-09T09:39:02Z | GET /health through the public URL:
+2026-12-09T09:39:02Z | $ curl -sS -i --max-time 20 "$(cat reports/tunnel_url.txt)/health"
+2026-12-09T09:39:02Z | exit=6
+curl: (6) Could not resolve host: meetings-chicago-invalid-educated.trycloudflare.com
+2026-12-09T09:39:02Z | $ scripts/tunnel_restart.sh probe
+2026-12-09T09:39:02Z attempt 1: HTTP 000 from https://meetings-chicago-invalid-educated.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:39:07Z attempt 2: HTTP 000 from https://meetings-chicago-invalid-educated.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:39:12Z attempt 3: HTTP 000 from https://meetings-chicago-invalid-educated.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:39:17Z attempt 4: HTTP 000 from https://meetings-chicago-invalid-educated.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:39:22Z attempt 5: HTTP 000 from https://meetings-chicago-invalid-educated.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:39:27Z attempt 6: HTTP 000 from https://meetings-chicago-invalid-educated.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:39:32Z attempt 7: HTTP 000 from https://meetings-chicago-invalid-educated.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:39:37Z attempt 8: HTTP 000 from https://meetings-chicago-invalid-educated.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:39:42Z attempt 9: HTTP 000 from https://meetings-chicago-invalid-educated.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:39:47Z attempt 10: HTTP 000 from https://meetings-chicago-invalid-educated.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:39:52Z attempt 11: HTTP 000 from https://meetings-chicago-invalid-educated.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:39:57Z attempt 12: HTTP 000 from https://meetings-chicago-invalid-educated.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:40:02Z attempt 13: HTTP 200 from https://meetings-chicago-invalid-educated.trycloudflare.com/health
+2026-12-09T09:40:02Z body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T09:40:02Z commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+2026-12-09T09:40:02Z | exit=0
+2026-12-09T09:40:02Z | == kill: stop the tunnel, prove the URL is dead ==
+2026-12-09T09:40:02Z | $ scripts/tunnel_restart.sh stop
+2026-12-09T09:40:02Z TERM to cloudflared pid 2456683
+2026-12-09T09:40:03Z pid 2456683 gone after 1s
+2026-12-09T09:40:03Z | exit=0
+2026-12-09T09:40:03Z | pid 2456683 in the process table: no
+2026-12-09T09:40:03Z | $ curl -sS -o /dev/null -w '%{http_code}\n' --max-time 20 https://meetings-chicago-invalid-educated.trycloudflare.com/health
+2026-12-09T09:40:04Z | exit=0
+530
+2026-12-09T09:40:04Z | == TRANSCRIPT 2: restart ==
+2026-12-09T09:40:04Z | $ scripts/tunnel_restart.sh restart
+2026-12-09T09:40:04Z no pid recorded in /home/liskov/work/repos/naijaocr/reports/tunnel.pid; nothing to stop
+2026-12-09T09:40:04Z origin already answering on 127.0.0.1:8140
+2026-12-09T09:40:04Z starting tunnel: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2
+2026-12-09T09:40:04Z cloudflared pid 2457508, log /home/liskov/work/repos/naijaocr/reports/tunnel_cloudflared.log
+2026-12-09T09:40:08Z url https://nutrition-patricia-suburban-ted.trycloudflare.com recorded in /home/liskov/work/repos/naijaocr/reports/tunnel_url.txt
+2026-12-09T09:40:08Z pid 2457508 recorded in /home/liskov/work/repos/naijaocr/reports/tunnel.pid
+2026-12-09T09:40:08Z | exit=0
+2026-12-09T09:40:08Z | state after restart:
+2026-12-09T09:40:08Z | $ scripts/tunnel_restart.sh state
+2026-12-09T09:40:08Z url    https://nutrition-patricia-suburban-ted.trycloudflare.com
+2026-12-09T09:40:08Z pid    2457508
+2026-12-09T09:40:08Z origin 127.0.0.1:8140 http 200
+2026-12-09T09:40:08Z | exit=0
+2026-12-09T09:40:08Z | pid file reports/tunnel.pid: 2457508
+2026-12-09T09:40:08Z | url file reports/tunnel_url.txt: https://nutrition-patricia-suburban-ted.trycloudflare.com
+2026-12-09T09:40:08Z | process behind the recorded pid:
+2026-12-09T09:40:08Z | $ tr '\0' ' ' < /proc/$(tr -dc '0-9' <reports/tunnel.pid)/cmdline
+2026-12-09T09:40:08Z | exit=0
+/tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2 --loglevel info 
+2026-12-09T09:40:08Z | GET /health through the new public URL:
+2026-12-09T09:40:08Z | $ curl -sS -i --max-time 20 "$(cat reports/tunnel_url.txt)/health"
+2026-12-09T09:40:08Z | exit=6
+curl: (6) Could not resolve host: nutrition-patricia-suburban-ted.trycloudflare.com
+2026-12-09T09:40:08Z | $ scripts/tunnel_restart.sh probe
+2026-12-09T09:40:08Z attempt 1: HTTP 000 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:40:13Z attempt 2: HTTP 000 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:40:18Z attempt 3: HTTP 000 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:40:23Z attempt 4: HTTP 000 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:40:28Z attempt 5: HTTP 000 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:40:33Z attempt 6: HTTP 000 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:40:38Z attempt 7: HTTP 000 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:40:43Z attempt 8: HTTP 000 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:40:48Z attempt 9: HTTP 000 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:40:53Z attempt 10: HTTP 000 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:40:58Z attempt 11: HTTP 000 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:41:03Z attempt 12: HTTP 000 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health, retrying in 5s
+2026-12-09T09:41:09Z attempt 13: HTTP 200 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health
+2026-12-09T09:41:09Z body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T09:41:09Z commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+2026-12-09T09:41:09Z | exit=0
+2026-12-09T09:41:09Z | == end state ==
+2026-12-09T09:41:09Z | $ scripts/tunnel_restart.sh state
+2026-12-09T09:41:09Z url    https://nutrition-patricia-suburban-ted.trycloudflare.com
+2026-12-09T09:41:09Z pid    2457508
+2026-12-09T09:41:09Z origin 127.0.0.1:8140 http 200
+2026-12-09T09:41:09Z | exit=0
+2026-12-09T09:41:09Z | pid differs from the cold-start pid (2456683): yes
+2026-12-09T09:41:09Z | url differs from the cold-start url (https://meetings-chicago-invalid-educated.trycloudflare.com): yes
+---- red-path control: probe with a wrong expected commit ----
+2026-12-09T09:42:24Z attempt 1: HTTP 200 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health
+2026-12-09T09:42:24Z body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T09:42:24Z error: health answered 200 but the commit is not deadbeefdeadbeefdeadbeefdeadbeefdeadbeef: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+exit=1
+---- probe again with the real expected commit ----
+2026-12-09T09:42:24Z attempt 1: HTTP 200 from https://nutrition-patricia-suburban-ted.trycloudflare.com/health
+2026-12-09T09:42:24Z body: {"commit": "edda3d3ee3c845ee00a4414fb71a355417229707", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+2026-12-09T09:42:24Z commit edda3d3ee3c845ee00a4414fb71a355417229707 confirmed
+exit=0
