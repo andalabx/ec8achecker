@@ -45,3 +45,13 @@ SMOKE_ARGS ?=
 .PHONY: check-smoke
 check-smoke:
 	scripts/smoke.sh $(SMOKE_ARGS)
+
+# `make check-smoke-matrix` runs the section 9 smoke test under three interpreters: the
+# repository `.venv`, python3.12 and python3.14. One row proves the target by hand; three
+# rows prove the pinned body does not depend on the interpreter, which is what the pixel
+# budget's history and the cp314 rpds-py hash in requirements-prod.txt both make worth
+# checking. The script prints each row and exits non-zero if any is red; see
+# scripts/check_smoke_matrix.sh, which takes `label=interpreter` rows and PY314_PYTHON.
+.PHONY: check-smoke-matrix
+check-smoke-matrix:
+	scripts/check_smoke_matrix.sh

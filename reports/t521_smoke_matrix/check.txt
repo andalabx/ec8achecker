@@ -1,0 +1,10 @@
+T521 — suite and change verification, 2026-12-09T08:46:39+01:00
+
+### make check PYTHON=/usr/bin/python3.12
+----------------------------------------------------------------------
+Ran 42 tests in 7.948s
+
+OK
+make check exit=0
+
+### git diff --check (staged paths under reports/, scripts/, deploy/, Makefile, REVIEW_T521.md)

@@ -1,0 +1,147 @@
+T521 — scripts/check_smoke_matrix.sh, three interpreters at 3fad1d9f1630
+Recorded 2026-12-09T08:45:56+01:00 by Liskov Anda, Member of Technical Staff, AndaLabX.
+
+### command (from the repository root)
+scripts/check_smoke_matrix.sh venv=.venv/bin/python py3.12=/home/liskov/work/venvs/t517py312/bin/python py3.14=/home/liskov/work/venvs/t517py314/bin/python
+
+### full output
+repository  : /home/liskov/work/repos/naijaocr
+HEAD        : 3fad1d9f1630
+smoke args  : <none>
+rows        : venv py3.12 py3.14
+
+===== venv run =====
+interpreter : /home/liskov/work/repos/naijaocr/.venv/bin/python 3.12.3
+waitress    : waitress 3.0.2
+command     : make check-smoke SMOKE_ARGS="--python /home/liskov/work/repos/naijaocr/.venv/bin/python"
+started     : 2026-12-09T08:45:58+01:00
+
+scripts/smoke.sh --python /home/liskov/work/repos/naijaocr/.venv/bin/python
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           3fad1d9f1630 reports: record the cp314 rpds-py hash and the 3.14/3.12 smoke (T517)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/work/repos/naijaocr/.venv/bin/python 3.12.3
+  waitress           3.0.2
+  fixture            /home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:41349 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2360401
+  bind               http://127.0.0.1:41349
+  log: INFO:waitress:Serving on http://127.0.0.1:41349
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png http://127.0.0.1:41349/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 07:45:58 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+----- venv run finished: exit 0 at 2026-12-09T08:45:58+01:00 -----
+
+===== py3.12 run =====
+interpreter : /home/liskov/work/venvs/t517py312/bin/python 3.12.3
+waitress    : waitress 3.0.2
+command     : make check-smoke SMOKE_ARGS="--python /home/liskov/work/venvs/t517py312/bin/python"
+started     : 2026-12-09T08:45:58+01:00
+
+scripts/smoke.sh --python /home/liskov/work/venvs/t517py312/bin/python
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           3fad1d9f1630 reports: record the cp314 rpds-py hash and the 3.14/3.12 smoke (T517)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/work/venvs/t517py312/bin/python 3.12.3
+  waitress           3.0.2
+  fixture            /home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            /home/liskov/work/venvs/t517py312/bin/python -m waitress --listen=127.0.0.1:38473 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2360454
+  bind               http://127.0.0.1:38473
+  log: INFO:waitress:Serving on http://127.0.0.1:38473
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png http://127.0.0.1:38473/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 07:45:59 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+----- py3.12 run finished: exit 0 at 2026-12-09T08:45:59+01:00 -----
+
+===== py3.14 run =====
+interpreter : /home/liskov/work/venvs/t517py314/bin/python 3.14.9
+waitress    : waitress 3.0.2
+command     : make check-smoke SMOKE_ARGS="--python /home/liskov/work/venvs/t517py314/bin/python"
+started     : 2026-12-09T08:45:59+01:00
+
+scripts/smoke.sh --python /home/liskov/work/venvs/t517py314/bin/python
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           3fad1d9f1630 reports: record the cp314 rpds-py hash and the 3.14/3.12 smoke (T517)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/work/venvs/t517py314/bin/python 3.14.9
+  waitress           3.0.2
+  fixture            /home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            /home/liskov/work/venvs/t517py314/bin/python -m waitress --listen=127.0.0.1:39279 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2360513
+  bind               http://127.0.0.1:39279
+  log: INFO:waitress:Serving on http://127.0.0.1:39279
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/work/repos/naijaocr/fixtures/sample_sheet_stub.png http://127.0.0.1:39279/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 07:45:59 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+----- py3.14 run finished: exit 0 at 2026-12-09T08:45:59+01:00 -----
+
+===== matrix =====
+row     label  make exit  interpreter  smoke result
+1       venv   0          3.12.3       ok
+        RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+2       py3.12 0          3.12.3       ok
+        RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+3       py3.14 0          3.14.9       ok
+        RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+RESULT: green on 3 interpreters.
+
+### exit code: 0

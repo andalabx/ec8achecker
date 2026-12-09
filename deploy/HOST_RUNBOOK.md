@@ -26,6 +26,11 @@ states that both rows of the two-interpreter matrix were green on the pinned bod
 `reports/check_smoke_matrix.txt`; the handoff that carries it is `evidence/DEPLOY_HANDOFF_T500.md`.
 Nothing else in this file changed in that ticket.
 
+Amended by T521 (engineering) on branch `t521-smoke-matrix`: section 9 now names
+`make check-smoke-matrix` and its third row, python3.14, with the command and the real three-row
+output measured at 3fad1d9. The row script is `scripts/check_smoke_matrix.sh` and the transcripts
+are in `reports/t521_smoke_matrix/`. Nothing else in this file changed in that ticket.
+
 Scope: documents and config only. Nothing was installed beyond the venv T447 built, nothing was
 pushed and nothing was deployed. No host in this fleet has the layout below; the unit is a draft
 that has been parsed, not enabled.
@@ -341,6 +346,51 @@ The second row was the host's `python3`, Python 3.14.9, with the same waitress w
 `PYTHONPATH`. Both rows exited 0 with all four figures above, and both bodies were 1122 bytes with
 sha256 `f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1`; the bodies were also
 compared byte for byte and matched. The record is `reports/check_smoke_matrix.txt`.
+
+The matrix is a target now, `make check-smoke-matrix`, and its third row is python3.14. T521 added
+that row so the 3.14 side of the cp314 rpds-py hash in `requirements-prod.txt` is checked by a
+command instead of remembered. From the repository root at `3fad1d9`, exactly as run:
+
+    scripts/check_smoke_matrix.sh venv=.venv/bin/python \
+        py3.12=/home/liskov/work/venvs/t517py312/bin/python \
+        py3.14=/home/liskov/work/venvs/t517py314/bin/python
+
+Real output, exit 0:
+
+    row     label  make exit  interpreter  smoke result
+    1       venv   0          3.12.3       ok
+            RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+    2       py3.12 0          3.12.3       ok
+            RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+    3       py3.14 0          3.14.9       ok
+            RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+    RESULT: green on 3 interpreters.
+
+Each row is `make check-smoke SMOKE_ARGS="--python <that interpreter>"`, so all three go through the
+same four pinned figures. The row's `make exit` is make's status for the recipe; the `RESULT` line
+under it is `scripts/smoke.sh`'s own. The 3.14 row is the venv T517 built from
+`requirements-prod.txt` with the cp314 hash, and its `rpds/rpds.cpython-314-x86_64-linux-gnu.so` is
+the wheel that hash selects, so a green row 3 is the pin serving the pinned body.
+
+Every row needs both waitress and jsonschema: `web.wsgi` imports jsonschema, so a row without it
+stops before the server binds and the matrix exits 2 naming that row. That is setup, not a smoke
+mismatch:
+
+    matrix: row py3.12: '/usr/bin/python3.12' cannot import waitress; the unit will not start.
+    Install requirements-prod.txt into it, or pass label=interpreter for an install that has it.
+
+Only the repository `.venv` and the two T517 venvs carry `requirements-prod.txt` on this host, so
+the plain `make check-smoke-matrix` exits 2 at `python3.12` and the rows have to be named as above.
+On the host, name `/srv/ec8achecker/venv` for the row section 2 builds, and either a 3.12 and a 3.14
+install or fewer rows: `make check-smoke-matrix` with no rows uses `.venv`, `python3.12` and
+`python3.14`, and `VENV_PYTHON`, `PY312_PYTHON` and `PY314_PYTHON` replace them without arguments.
+
+Exit codes: 0 every row green, 1 a figure moved on at least one row, 2 the matrix could not be
+formed — a row missing or not runnable, a row without waitress or jsonschema, or the same install
+under two labels. The run above is `reports/t521_smoke_matrix/run.txt`; the three red paths (a row
+without waitress, the same install twice, a moved figure on a mutated record) are
+`reports/t521_smoke_matrix/red_paths.txt`.
 
 From a bare clone, pass `--python`: the script's own search finds no interpreter with waitress there
 and the run exits 2 with `smoke: no interpreter with waitress`. On the host, the
