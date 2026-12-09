@@ -1,0 +1,1003 @@
+{
+  "body_bytes": 614550,
+  "checks": [
+    {
+      "check": "health through gate is 200 with the origin's payload",
+      "detail": {
+        "gate": 200,
+        "origin": 200
+      },
+      "ok": true
+    },
+    {
+      "check": "control: direct wrong-token 618,496-byte body still costs the origin a disk write of the body (622,592 bytes, block-rounded)",
+      "detail": {
+        "body_bytes": 614550,
+        "status": 401,
+        "write_bytes": 622592
+      },
+      "ok": true
+    },
+    {
+      "check": "all 20 wrong-token posts are 401",
+      "detail": [
+        401
+      ],
+      "ok": true
+    },
+    {
+      "check": "gate write_bytes delta is 0 for every 618,496-byte refusal",
+      "detail": [
+        0
+      ],
+      "ok": true
+    },
+    {
+      "check": "origin write_bytes delta is 0 for every refusal",
+      "detail": [
+        0
+      ],
+      "ok": true
+    },
+    {
+      "check": "neither process writes a file for a refusal (wchar delta 0)",
+      "detail": {
+        "gate": [
+          0
+        ],
+        "origin": [
+          0
+        ]
+      },
+      "ok": true
+    },
+    {
+      "check": "every refusal body is the app's 401 body",
+      "detail": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "ok": true
+    },
+    {
+      "check": "head-only 20 MiB declaration is answered before any body is sent",
+      "detail": {
+        "elapsed_s": 0.0005,
+        "status_line": "HTTP/1.1 401 Unauthorized"
+      },
+      "ok": true
+    },
+    {
+      "check": "401 lands before the body is written, and the body afterwards still drains",
+      "detail": {
+        "send_error": null,
+        "status_line": "HTTP/1.1 401 Unauthorized"
+      },
+      "ok": true
+    },
+    {
+      "check": "slow refusal costs 0 write_bytes in both processes",
+      "detail": {
+        "gate": 0,
+        "origin": 0
+      },
+      "ok": true
+    },
+    {
+      "check": "right-token 200 is the same answer through the gate and direct",
+      "detail": {
+        "direct": {
+          "Connection": null,
+          "Content-Length": "1122",
+          "Content-Type": "application/json",
+          "Server": "ec8achecker"
+        },
+        "direct_sha256": "f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1",
+        "gate": {
+          "Connection": "close",
+          "Content-Length": "1122",
+          "Content-Type": "application/json",
+          "Server": "ec8achecker"
+        },
+        "gate_sha256": "f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1"
+      },
+      "ok": true
+    },
+    {
+      "check": "right-token body is the pinned smoke figure",
+      "detail": {
+        "bytes": 1122,
+        "sha256": "f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1"
+      },
+      "ok": true
+    },
+    {
+      "check": "no temp file is left behind by either process",
+      "detail": {
+        "gate_tmp": [],
+        "origin_tmp": [],
+        "upload": []
+      },
+      "ok": true
+    }
+  ],
+  "control_direct_to_origin": {
+    "at": "2026-12-09T15:01:36.045+00:00",
+    "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+    "body_bytes": 66,
+    "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+    "elapsed_s": 0.0054,
+    "error": null,
+    "headers": {
+      "Content-Length": "66",
+      "Content-Type": "application/json",
+      "Date": "Wed, 09 Dec 2026 15:01:36 GMT",
+      "Server": "ec8achecker",
+      "Www-Authenticate": "Bearer realm=\"/extract\""
+    },
+    "io_delta": {
+      "cancelled_write_bytes": 622592,
+      "rchar": 1,
+      "read_bytes": 0,
+      "syscr": 1,
+      "syscw": 16,
+      "wchar": 614555,
+      "write_bytes": 622592
+    },
+    "status": 401
+  },
+  "dirs": {
+    "gate_tmp": {
+      "count": 0,
+      "entries": [],
+      "path": "/home/liskov/work/repos/naijaocr/evidence/t600/tmpdir_gate",
+      "total_bytes": 0
+    },
+    "origin_tmp": {
+      "count": 0,
+      "entries": [],
+      "path": "/home/liskov/work/repos/naijaocr/evidence/t600/tmpdir_origin",
+      "total_bytes": 0
+    },
+    "upload": {
+      "count": 0,
+      "entries": [],
+      "path": "/home/liskov/work/repos/naijaocr/evidence/t600/uploaddir",
+      "total_bytes": 0
+    }
+  },
+  "early_reject_then_body": {
+    "answered_at_s": 0.0005,
+    "answered_before_body": true,
+    "at": "2026-12-09T15:01:36.080+00:00",
+    "body_bytes_sent_after": 614550,
+    "body_bytes_sent_before_answer": 0,
+    "declared": 614550,
+    "io_delta": {
+      "gate": {
+        "cancelled_write_bytes": 0,
+        "rchar": 0,
+        "read_bytes": 0,
+        "syscr": 0,
+        "syscw": 0,
+        "wchar": 0,
+        "write_bytes": 0
+      },
+      "origin": {
+        "cancelled_write_bytes": 0,
+        "rchar": 0,
+        "read_bytes": 0,
+        "syscr": 0,
+        "syscw": 0,
+        "wchar": 0,
+        "write_bytes": 0
+      }
+    },
+    "send_error": null,
+    "status_line": "HTTP/1.1 401 Unauthorized",
+    "tail_bytes": 0
+  },
+  "ended_at": "2026-12-09T15:01:36.669+00:00",
+  "exit_codes": {
+    "gate": 0,
+    "origin": -15
+  },
+  "failures": [],
+  "fixture_sha256": "9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9",
+  "gate_command": "/home/liskov/work/repos/naijaocr/.venv/bin/python -m web.front --listen=127.0.0.1:41773 --upstream=127.0.0.1:58399 --max-header-bytes=65536 --linger-timeout=5 --linger-max-bytes=8388608 --max-connections=64",
+  "gate_log": "gate 127.0.0.1:41773 -> 127.0.0.1:58399 POST /extract\n",
+  "gate_pid": 2725139,
+  "gate_port": 41773,
+  "header_only": {
+    "answered_before_body": true,
+    "at": "2026-12-09T15:01:36.078+00:00",
+    "body_bytes_sent": 0,
+    "declared": 20971520,
+    "elapsed_s": 0.0005,
+    "status_line": "HTTP/1.1 401 Unauthorized",
+    "timed_out": false
+  },
+  "health": {
+    "gate": {
+      "body": "{\"commit\": \"7e40311cf8f7e7bffba19153527b1103be1b8493\", \"max_part_header_bytes\": 65536, \"max_upload_bytes\": 20971520, \"status\": \"ok\"}",
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "132",
+        "Content-Type": "application/json",
+        "Date": "Wed, 09 Dec 2026 15:01:36 GMT",
+        "Server": "ec8achecker"
+      },
+      "status": 200
+    },
+    "origin": {
+      "body": "{\"commit\": \"7e40311cf8f7e7bffba19153527b1103be1b8493\", \"max_part_header_bytes\": 65536, \"max_upload_bytes\": 20971520, \"status\": \"ok\"}",
+      "headers": {
+        "Content-Length": "132",
+        "Content-Type": "application/json",
+        "Date": "Wed, 09 Dec 2026 15:01:36 GMT",
+        "Server": "ec8achecker"
+      },
+      "status": 200
+    }
+  },
+  "ok": true,
+  "origin_command": "/home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:58399 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application",
+  "origin_commit": "7e40311cf8f7e7bffba19153527b1103be1b8493",
+  "origin_log": "INFO:waitress:Serving on http://127.0.0.1:58399\n",
+  "origin_pid": 2725138,
+  "origin_port": 58399,
+  "posts": [
+    {
+      "at": "2026-12-09T15:01:36.047+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0011,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 1,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.048+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0016,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 2,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.051+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0019,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 3,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.052+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.001,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 4,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.053+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0015,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 5,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.055+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0009,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 6,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.057+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0023,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 7,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.059+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0013,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 8,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.061+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0019,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 9,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.062+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.001,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 10,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.063+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0013,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 11,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.065+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0015,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 12,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.067+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0015,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 13,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.068+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0009,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 14,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.069+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0012,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 15,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.071+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0009,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 16,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.072+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0008,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 17,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.073+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0015,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 18,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.075+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0013,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 19,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    },
+    {
+      "at": "2026-12-09T15:01:36.077+00:00",
+      "body": "{\"error\": \"unauthorized\", \"message\": \"a bearer token is required\"}",
+      "body_bytes": 66,
+      "body_sha256": "cda143166b7f75e82037829c049a214dde4a96883d49fea5fe65976bf77d0efe",
+      "elapsed_s": 0.0016,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "66",
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer realm=\"/extract\""
+      },
+      "index": 20,
+      "io_delta": {
+        "gate": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        },
+        "origin": {
+          "cancelled_write_bytes": 0,
+          "rchar": 0,
+          "read_bytes": 0,
+          "syscr": 0,
+          "syscw": 0,
+          "wchar": 0,
+          "write_bytes": 0
+        }
+      },
+      "status": 401
+    }
+  ],
+  "repo": "/home/liskov/work/repos/naijaocr",
+  "right_token": {
+    "direct": {
+      "body": "{\"checks\": {\"cast_within_accredited\": true, \"rows_sum_matches_total_valid\": true, \"valid_plus_rejected_matches_cast\": true}, \"fields\": {\"accredited_voters\": {\"bbox\": [118, 240, 141, 32], \"confidence\": 0.98, \"value\": 412}, \"rejected\": {\"bbox\": [118, 862, 141, 32], \"confidence\": 0.91, \"value\": 6}, \"total_cast\": {\"bbox\": [118, 912, 141, 32], \"confidence\": 0.96, \"value\": 404}, \"total_valid\": {\"bbox\": [118, 812, 141, 32], \"confidence\": 0.97, \"value\": 398}}, \"first_seen\": \"2026-12-08T12:00:00Z\", \"image_sha256\": \"9f2c1d0b7a6e5f4c3b2a1908f7e6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c4\", \"provenance\": {\"corrections\": [], \"model_version\": \"pp-ocrv6-medium-det+rec-onnx-fp32\", \"pipeline_version\": \"0.0.0-skeleton\", \"reviewer\": null}, \"rows\": [{\"bbox\": [330, 300, 96, 28], \"confidence\": 0.99, \"party\": \"APC\", \"votes\": 141}, {\"bbox\": [330, 340, 96, 28], \"confidence\": 0.97, \"party\": \"PDP\", \"votes\": 120}, {\"bbox\": [330, 380, 96, 28], \"confidence\": 0.95, \"party\": \"LP\", \"votes\": 105}, {\"bbox\": [330, 420, 96, 28], \"confidence\": 0.93, \"party\": \"NNPP\", \"votes\": 32}], \"sheet_id\": \"024-13-04-006\", \"status\": \"COMPLETE\", \"unread_rows\": []}",
+      "body_bytes": 1122,
+      "body_sha256": "f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1",
+      "elapsed_s": 0.0061,
+      "error": null,
+      "headers": {
+        "Content-Length": "1122",
+        "Content-Type": "application/json",
+        "Date": "Wed, 09 Dec 2026 15:01:36 GMT",
+        "Server": "ec8achecker"
+      },
+      "status": 200
+    },
+    "gate": {
+      "body": "{\"checks\": {\"cast_within_accredited\": true, \"rows_sum_matches_total_valid\": true, \"valid_plus_rejected_matches_cast\": true}, \"fields\": {\"accredited_voters\": {\"bbox\": [118, 240, 141, 32], \"confidence\": 0.98, \"value\": 412}, \"rejected\": {\"bbox\": [118, 862, 141, 32], \"confidence\": 0.91, \"value\": 6}, \"total_cast\": {\"bbox\": [118, 912, 141, 32], \"confidence\": 0.96, \"value\": 404}, \"total_valid\": {\"bbox\": [118, 812, 141, 32], \"confidence\": 0.97, \"value\": 398}}, \"first_seen\": \"2026-12-08T12:00:00Z\", \"image_sha256\": \"9f2c1d0b7a6e5f4c3b2a1908f7e6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c4\", \"provenance\": {\"corrections\": [], \"model_version\": \"pp-ocrv6-medium-det+rec-onnx-fp32\", \"pipeline_version\": \"0.0.0-skeleton\", \"reviewer\": null}, \"rows\": [{\"bbox\": [330, 300, 96, 28], \"confidence\": 0.99, \"party\": \"APC\", \"votes\": 141}, {\"bbox\": [330, 340, 96, 28], \"confidence\": 0.97, \"party\": \"PDP\", \"votes\": 120}, {\"bbox\": [330, 380, 96, 28], \"confidence\": 0.95, \"party\": \"LP\", \"votes\": 105}, {\"bbox\": [330, 420, 96, 28], \"confidence\": 0.93, \"party\": \"NNPP\", \"votes\": 32}], \"sheet_id\": \"024-13-04-006\", \"status\": \"COMPLETE\", \"unread_rows\": []}",
+      "body_bytes": 1122,
+      "body_sha256": "f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1",
+      "elapsed_s": 0.0105,
+      "error": null,
+      "headers": {
+        "Connection": "close",
+        "Content-Length": "1122",
+        "Content-Type": "application/json",
+        "Date": "Wed, 09 Dec 2026 15:01:36 GMT",
+        "Server": "ec8achecker"
+      },
+      "status": 200
+    }
+  },
+  "started_at": "2026-12-09T15:01:35.823+00:00",
+  "ticket": "T600",
+  "token_sha256": "74e0238103827112161a5e79efd98c4f3210bac35c8d676d365294b1ee5fe6e7"
+}

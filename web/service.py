@@ -67,7 +67,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import hmac
 import json
 import os
 import quopri
@@ -83,6 +82,8 @@ from reader import ImageHeaderUnreadable, ImagePixelBudgetExceeded, MAX_IMAGE_PI
 from reader import MAX_IMAGE_SIDE
 from reader import extract as reader_extract
 from reader import stub_extract
+
+from web import auth
 
 ROUTE = "/extract"
 HEALTH_ROUTE = "/health"
@@ -102,9 +103,11 @@ COMMIT_ENV = "EC8A_COMMIT_SHA"
 UNKNOWN_COMMIT = "unknown"
 
 # The bearer token `POST /extract` requires. Read once when the app is built. There is no
-# default and no fallback: an unset variable is a refusal to start, not an open route.
-TOKEN_ENV = "EC8A_EXTRACT_TOKEN"
-AUTH_SCHEME = "Bearer"
+# default and no fallback: an unset variable is a refusal to start, not an open route. The
+# comparison itself lives in `web/auth.py`, because `web/front.py` has to ask the same
+# question from the headers and one copy cannot disagree with itself.
+TOKEN_ENV = auth.TOKEN_ENV
+AUTH_SCHEME = auth.AUTH_SCHEME
 
 
 def _git_dir(start):
@@ -201,33 +204,18 @@ def _health_payload():
 def _required_token():
     """The token `/extract` requires, read from `EC8A_EXTRACT_TOKEN` when the app is built.
 
-    No default, because a default is a token every client already has. A blank value is the
-    same fact as an unset one: there is nothing to compare against, so the app is not built
-    and the process that called `make_app` does not start.
+    A thin name for `web.auth.required_token`, kept because this module's own docstring and
+    tests speak of the route's gate rather than of the module the comparison lives in.
     """
-    token = os.environ.get(TOKEN_ENV, "").strip()
-    if not token:
-        raise RuntimeError(
-            f"{TOKEN_ENV} is not set; refusing to start with an unauthenticated {ROUTE}"
-        )
-    return token
+    return auth.required_token()
 
 
 def _bearer_ok(environ, token):
-    """True when the request carries `Authorization: Bearer <token>`.
+    """True when the request carries `Authorization: Bearer *** for this token.
 
-    The scheme is matched case-insensitively, as RFC 7235 defines it, and the credentials
-    are compared with `hmac.compare_digest` so the answer does not depend on how many bytes
-    of a wrong token were right. An absent header, another scheme and an empty credential
-    are all False.
+    `web/auth.bearer_ok` decides; this passes it the one header the WSGI environ carries.
     """
-    header = environ.get("HTTP_AUTHORIZATION")
-    if not header:
-        return False
-    scheme, _, presented = header.partition(" ")
-    if scheme.strip().lower() != AUTH_SCHEME.lower():
-        return False
-    return hmac.compare_digest(presented.strip().encode("utf-8"), token.encode("utf-8"))
+    return auth.bearer_ok(environ.get("HTTP_AUTHORIZATION"), token)
 
 
 def _json_response(start_response, status, payload, extra_headers=()):
