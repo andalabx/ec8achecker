@@ -1,0 +1,18 @@
+T464 post-commit verification
+utc: 2026-12-09T02:58:08Z
+commit: 5d3845a2cefc4bade6fbcff11bf6ff856174cc3d
+worktree: 5 untracked files, no tracked modification
+remote: '' (nothing to push to)
+
+make check on the committed tree:
+Ran 40 tests in 7.950s
+
+OK
+
+GET /health against python3.12 -m web.wsgi 127.0.0.1 8124:
+{"commit": "5d3845a2cefc4bade6fbcff11bf6ff856174cc3d", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+detached worktree at this commit (.git is a file, HEAD holds the sha):
+  .git: gitdir: /home/liskov/work/repos/naijaocr/.git/worktrees/t464-wt2
+  health commit: 5d3845a2cefc4bade6fbcff11bf6ff856174cc3d
+  expected     : 5d3845a2cefc4bade6fbcff11bf6ff856174cc3d
