@@ -1,0 +1,183 @@
+T567: the T557 origin-death supervisor, proved from a clone at 871799a
+================================================================================
+
+Result
+------
+
+Reachable and proved. A local clone of /home/liskov/work/repos/naijaocr carries 871799a as the
+tip of its remote-tracking branch origin/t557-origin-death, so `git checkout 871799a` in the
+clone gives that exact tree with a clean status. In that clone `make check` ran 42 tests, OK,
+exit 0, and the runbook's one-command cold start (`scripts/tunnel_supervisor.sh start`, section
+10.2) exited 0 and brought both halves up: it started waitress itself and then cloudflared, with
+the origin answering 200 and naming commit 871799a. Two SIGKILLs of two waitress pids recovered
+200 with that commit in 7.5 s / 7.8 s and 8.6 s / 9.0 s (origin /health and the public URL), with
+the cloudflared pid and the URL unchanged in both trials.
+
+No push was needed for this proof, because the sha is reachable from a branch in the local repo.
+A clone of the github remote would not have it: remotes/github/main is at edda3d3 and nothing was
+pushed, so `t557-origin-death` / 871799a must be pushed before a fresh-clone proof from that
+remote exists.
+
+Clone and the sha
+-----------------
+
+    source           /home/liskov/work/repos/naijaocr (branch t552-supervisor-runbook, eb44827)
+    clone            /home/liskov/.hermes/cache/scratch/t567/naijaocr-clone
+    command          git clone /home/liskov/work/repos/naijaocr naijaocr-clone
+    ref that carried it   origin/t557-origin-death
+    checkout         git checkout 871799a   -> HEAD detached at 871799a
+    HEAD             871799ae2208825e711f336da3bd88617102b75c
+    commit date      2026-12-09 12:13:19 +0100
+    subject          tunnel: supervise the origin too and prove two origin deaths (T557)
+    git status       clean (no tracked change; .venv and the reports/ state files are ignored)
+    script under test  scripts/tunnel_supervisor.sh
+                       sha256 9ab778f7e8fab2866bbc5e47974c20755d6a6aba2c2b8c3f1399c2b9108e3832
+
+The clone's default branch is t552-supervisor-runbook; 871799a was checked out detached from the
+remote-tracking branch, which is what a fresh clone of this path yields with no extra fetch.
+
+make check
+----------
+
+The clone carries no .venv (gitignored), so one was built inside it:
+
+    python3.12 -m venv .venv
+    .venv/bin/python -m pip install jsonschema waitress==3.0.2 Pillow
+
+Installed closure (identical to the pins in requirements-prod.txt, plus the test-only Pillow):
+
+    attrs 26.1.0, jsonschema 4.26.0, jsonschema-specifications 2025.9.1, referencing 0.37.0,
+    rpds-py 2026.9.1, typing_extensions 4.16.0, waitress 3.0.2, pillow 13.0.0
+
+Separately, the runbook section 4 line was verified from the same clone in a second venv:
+
+    .venv/bin/python -m pip install --require-hashes -r requirements-prod.txt   exit 0
+    .venv/bin/python -m pip check                                               "No broken requirements found."
+
+Then, from the clone root:
+
+    $ make check PYTHON=.venv/bin/python
+      Ran 42 tests in 6.276s
+      OK
+      exit 0
+
+Full output: /home/liskov/.hermes/cache/scratch/t567/make_check.log
+
+Cold start: one command
+-----------------------
+
+From nothing on 127.0.0.1:8140 and no cloudflared for that port, from the clone root:
+
+    $ EC8A_SERVE_DIR="$PWD" scripts/tunnel_supervisor.sh start     exit 0
+      2026-12-09T11:34:15Z supervisor pid 2558721 recorded in reports/tunnel_supervisor.pid
+      2026-12-09T11:34:21Z tunnel url https://ladies-cookie-perhaps-eos.trycloudflare.com
+                            recorded in reports/tunnel_url.txt
+      2026-12-09T11:34:21Z cloudflared pid 2558799 recorded in reports/tunnel.pid
+
+`EC8A_SERVE_DIR` is the one documented knob set: its default is this host's older checkout
+(/home/liskov/work/t538-origin, at edda3d3), and the point of this ticket is a clone that serves
+its own tree. Pointed at the clone, the origin the supervisor starts is the clone's, which is why
+/health names 871799a and not edda3d3. `PYTHON` was not set: the clone's .venv made the default
+work.
+
+Status immediately after, and the origin the supervisor started itself:
+
+    2026-12-09T11:34:38Z supervisor pid 2558721 running
+    2026-12-09T11:34:38Z cloudflared pid 2558799 running
+    2026-12-09T11:34:38Z url    https://ladies-cookie-perhaps-eos.trycloudflare.com
+    2026-12-09T11:34:38Z origin 127.0.0.1:8140 http 200, waitress pid 2558743 running, supervise 1
+
+Supervisor log at startup, showing the order (origin started, waited for 200, then cloudflared):
+
+    11:34:15Z origin 127.0.0.1:8140 answered http 000, not 200; starting it (EC8A_ORIGIN_SUPERVISE=1)
+    11:34:15Z origin: starting: .../.venv/bin/python -m waitress --listen=127.0.0.1:8140 ... (cwd <clone>)
+    11:34:15Z origin: waitress pid 2558743, log reports/tunnel_origin.log
+    11:34:16Z origin: pid 2558743 answering 200, serving commit 871799ae2208825e711f336da3bd88617102b75c
+    11:34:16Z origin watchdog pid 2558794 started
+    11:34:16Z incarnation 1: cloudflared pid 2558799
+    11:34:21Z incarnation 1: url https://ladies-cookie-perhaps-eos.trycloudflare.com recorded
+
+Two origin deaths
+-----------------
+
+Each trial: read the waitress pid from reports/tunnel_origin.pid, `kill -KILL` it, then poll
+127.0.0.1:8140/health every 0.2 s and the public URL/health every 0.2 s until 200.
+
+    trial 1  kill -KILL 2558743   local /health 000 at +1 s
+             origin 200 at +7.5 s (new waitress 2559600)
+             URL 200 at +7.8 s, commit 871799ae2208825e711f336da3bd88617102b75c
+             tunnel pid 2558799 and URL unchanged
+    trial 2  kill -KILL 2559600   local /health 000 at +1 s
+             origin 200 at +8.6 s (new waitress 2559958)
+             URL 200 at +9.0 s, commit 871799ae2208825e711f336da3bd88617102b75c
+             tunnel pid 2558799 and URL unchanged
+
+The /health body from the public URL after each trial:
+
+    {"commit": "871799ae2208825e711f336da3bd88617102b75c", "max_part_header_bytes": 65536,
+     "max_upload_bytes": 20971520, "status": "ok"}
+
+Supervisor log for the two deaths (watchdog misses, the replace, the same tunnel pid):
+
+    11:34:41Z origin watchdog: 127.0.0.1:8140 http 000, miss 1 of 2
+    11:34:46Z origin watchdog: 127.0.0.1:8140 http 000, miss 2 of 2
+    11:34:46Z origin watchdog: origin is down while cloudflared pid 2558799 is up (the URL serves 502);
+             restarting the origin
+    11:34:46Z origin: waitress pid 2559600, log reports/tunnel_origin.log
+    11:34:46Z origin: pid 2559600 answering 200, serving commit 871799a...
+    11:34:56Z origin watchdog: 127.0.0.1:8140 http 000, miss 1 of 2
+    11:35:01Z origin watchdog: 127.0.0.1:8140 http 000, miss 2 of 2
+    11:35:01Z origin watchdog: origin is down while cloudflared pid 2558799 is up (the URL serves 502);
+             restarting the origin
+    11:35:01Z origin: waitress pid 2559958, log reports/tunnel_origin.log
+    11:35:02Z origin: pid 2559958 answering 200, serving commit 871799a...
+
+At a glance:
+
+    phase             supervisor  cloudflared  waitress                 /health
+    cold start        2558721     2558799      2558743 (started by it)  200, 871799a, start exit 0
+    trial 1 recovery  2558721     2558799      2558743 -> 2559600       502 window -> 200 in 7.8 s
+    trial 2 recovery  2558721     2558799      2559600 -> 2559958       502 window -> 200 in 9.0 s
+    stop              0 (exit)    143 (exit)   2559958 TERMed by me     -
+
+Stop, and what is left running
+------------------------------
+
+    $ scripts/tunnel_supervisor.sh stop                 exit 0
+      11:35:28Z TERM to supervisor pid 2558721
+      11:35:28Z incarnation 1: pid 2558799 terminated by signal 15 (exit code 143)
+      11:35:29Z supervisor pid 2558721 gone after 1s, exit status 0
+
+`stop` leaves the origin up, as section 10.2 says. Because this clone was scratch, the waitress it
+started (2559958) was TERMed after the stop as well; it is gone, and no cloudflared for :8140 and
+no supervisor remain. The one waitress on :8140 that existed before this run (2558957, left over
+from the T557 transcript) was TERMed first, so the cold start really did start from nothing.
+
+Scope
+-----
+
+    repo                 /home/liskov/work/repos/naijaocr, HEAD eb44827 unchanged
+    clone                /home/liskov/.hermes/cache/scratch/t567/naijaocr-clone at 871799a
+    interpreter          Python 3.12.3 in the clone's .venv
+    waitress             3.0.2, 127.0.0.1:8140
+    tunnel binary        /tmp/cloudflared, cloudflared 2026.12.0
+    state directory      <clone>/reports (the script's default for the repo it runs from)
+    measured             2026-12-09T11:34:15Z to 11:35:29Z
+
+No push, no deploy, no systemd unit, no change in the source repo, nothing installed outside the
+scratch clone. No Cloudflare account or named tunnel: it is a quick tunnel, so the URL is ephemeral.
+
+One finding, not a blocker
+--------------------------
+
+`requirements-server.txt` carries `--hash` lines while its own comment says to install it together
+with `requirements.txt`, and `requirements.txt` leaves jsonschema as `jsonschema>=4.18,<5`. One
+`--hash` turns on hash mode, which then refuses the unpinned jsonschema:
+
+    pip install -r requirements.txt -r requirements-server.txt
+    ERROR: In --require-hashes mode, all requirements must have their versions pinned with ==.
+           These do not: jsonschema<5,>=4.18
+
+`requirements-prod.txt` installs cleanly under `--require-hashes` and `pip check` is clean, so the
+runbook's section 4 line is the one that works; the pair in requirements-server.txt's header is
+what a person copying that comment would hit. Not fixed here: out of this ticket's scope.
