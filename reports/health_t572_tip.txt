@@ -1,0 +1,29 @@
+T572 /health at the tip d304277, read through the T549 supervisor's public tunnel.
+
+Command (EC8A_SERVE_DIR=/home/liskov/work/t572-tip, EC8A_EXPECT_COMMIT=d3042775a784aafbae071c00a64860bbaeccd428):
+  scripts/tunnel_supervisor.sh probe
+Result: exit 0, attempt 13, commit confirmed.
+
+URL at the time of the read:
+  https://integral-math-stephanie-lived.trycloudflare.com/health
+
+Response headers:
+  HTTP/2 200
+  date: Wed, 09 Dec 2026 11:57:39 GMT
+  content-type: application/json
+  content-length: 132
+  cf-ray: a673d561bd569601-LHR
+  cf-cache-status: DYNAMIC
+  server: cloudflare
+  x-robots-tag: none
+
+Body:
+{"commit": "d3042775a784aafbae071c00a64860bbaeccd428", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+Same read on loopback from the worktree before the supervisor started (/home/liskov/work/t572-tip on 127.0.0.1:8155):
+{"commit": "d3042775a784aafbae071c00a64860bbaeccd428", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+Process state after the probe (2026-12-09T11:57:57Z, 12:57 WAT):
+  supervisor pid 2574303 running
+  cloudflared pid 2574365 running
+  origin 127.0.0.1:8140 http 200, waitress pid 2574333 running, supervise 1
