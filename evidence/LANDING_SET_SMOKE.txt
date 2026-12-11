@@ -1,0 +1,444 @@
+T575: make check-smoke on the six T572 landing-set branches, each from a fresh clone
+
+Date: 9 December 2026, 12:10 to 12:11 UTC (13:10 WAT).
+Ticket: T575 (engineering). Proves the chain named in evidence/LANDING_SET_liskov.md before its
+push. Repository: /home/liskov/work/repos/naijaocr. Artifact: this file.
+
+1. Result
+
+All six branches named in the landing set were cloned fresh at their tips, in the order section 4
+of that document pushes them, and `make check-smoke` exited 0 on every one. Each clone also
+answered GET /health with 200, status ok, and a commit field equal to its own tip, so the process
+that served the probe was the tree under test and not a stale server. The six runs are green in
+push order, which is the condition the approval named.
+
+    #  branch                    tip sha                                   smoke  /health  body sha256 (first 16)
+    1  t534-public-bind          736e7cbd6abb69d29d0d865b8be9e9daca489fc2  0      200     91251a3f020490fc
+    2  t538-tunnel-restart       10880cac4eee825aaf12f8ad04c6acc6353767b4  0      200     7461126b676e6e82
+    3  t541-tunnel-runbook       81f8aeb1bac72369a8445f71a533895fc21b0f53  0      200     a07e1195289f1f4a
+    4  t549-tunnel-supervisor    db6102f6679bb2f6385a4398fe577081aaa7cdba  0      200     8f9b96b462b4940c
+    5  t552-supervisor-runbook   eb44827143e3ba8fa8fbec8eeef08fc354d94bdd  0      200     c1385f10f415bfa6
+    6  t557-origin-death         d3042775a784aafbae071c00a64860bbaeccd428  0      200     132428c6980fb835
+
+The /health body is 132 bytes on every branch. Its hash differs per branch because the body
+carries the serving commit, which is the tip of that branch; that difference is the point of the
+column, not drift in the body's shape. Section 3 prints every body.
+
+2. Environment and method
+
+The six branches exist only in the local repository. `git ls-remote --heads github` at
+2026-12-09T12:08Z returned 15 heads, and none of them is t534-public-bind, t538-tunnel-restart,
+t541-tunnel-runbook, t549-tunnel-supervisor, t552-supervisor-runbook or t557-origin-death. So
+every clone was made from the local path, which is what a fresh clone of these tips can be until
+the push in the landing set runs. The ticket says nothing is pushed, and nothing was.
+
+Per branch, in this order:
+
+    git clone --branch <branch> /home/liskov/work/repos/naijaocr clone-<branch>
+    cd clone-<branch>
+    git rev-parse HEAD          # compared to the tip sha in landing set section 3
+    git status --porcelain      # empty on all six
+    python3.12 -m venv .venv
+    .venv/bin/python -m pip install --require-hashes -r requirements-prod.txt
+    make check-smoke            # no SMOKE_ARGS, so the pinned run
+
+The virtual environment is built inside each clone at .venv, the path scripts/smoke.sh probes
+first, so `make check-smoke` needs no argument and the interpreter that serves the request lives
+in the tree being tested. Neither /usr/bin/python3.12 nor python3 on this host can import
+waitress, so without the venv the script would exit 2 at setup; that is a property of the host,
+not of the branches. Each install used the pinned production set only, with hashes enforced, and
+exited 0 with waitress 3.0.2, jsonschema 4.26.0, attrs 26.1.0, jsonschema-specifications
+2025.9.1, referencing 0.37.0, rpds-py 2026.9.1 and typing-extensions 4.16.0 under CPython 3.12.3.
+
+GET /health was served from the same clone by the same server with the unit's flags:
+
+    .venv/bin/python -m waitress --listen=127.0.0.1:<free port> --threads=4 --backlog=64 \
+      --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 \
+      --max-request-body-size=22020096 --max-request-header-size=65536 \
+      --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+    curl -sS --max-time 20 http://127.0.0.1:<port>/health
+
+Each run is 8 to 9 seconds: one clone, one venv, one install, one smoke, one probe.
+
+3. Per-branch evidence, in push order
+
+--- --------------------------------------------------------------------------
+branch 1 of 6: t534-public-bind
+--- --------------------------------------------------------------------------
+tip sha        736e7cbd6abb69d29d0d865b8be9e9daca489fc2
+matches set    yes
+on branch      t534-public-bind
+subject        reports: bind web.wsgi to 0.0.0.0:8090 and record the public-IP transcripts (T534)
+dirty files    0 (git status --porcelain)
+pip install    exit 0
+make check-smoke exit 0
+run window     2026-12-09T12:10:25Z to 2026-12-09T12:10:33Z, probe port 127.0.0.1:57883
+log sha256     644d5f3c6bcea8014f5e51b532433eec4fe6a562e63827708e31af78c44870d1
+
+check-smoke transcript, verbatim:
+
+scripts/smoke.sh 
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           736e7cbd6abb reports: bind web.wsgi to 0.0.0.0:8090 and record the public-IP transcripts (T534)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/.hermes/cache/scratch/t575/clone-t534-public-bind/.venv/bin/python 3.12.3
+  waitress           3.0.2
+  fixture            /home/liskov/.hermes/cache/scratch/t575/clone-t534-public-bind/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            /home/liskov/.hermes/cache/scratch/t575/clone-t534-public-bind/.venv/bin/python -m waitress --listen=127.0.0.1:48631 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2586467
+  bind               http://127.0.0.1:48631
+  log: INFO:waitress:Serving on http://127.0.0.1:48631
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/.hermes/cache/scratch/t575/clone-t534-public-bind/fixtures/sample_sheet_stub.png http://127.0.0.1:48631/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 12:10:33 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+GET /health    http 200
+body sha256    91251a3f020490fcd8daf0df69bb9c8fb14ec177df776ad41c74d265fbb3e592
+body           {"commit": "736e7cbd6abb69d29d0d865b8be9e9daca489fc2", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+--- --------------------------------------------------------------------------
+branch 2 of 6: t538-tunnel-restart
+--- --------------------------------------------------------------------------
+tip sha        10880cac4eee825aaf12f8ad04c6acc6353767b4
+matches set    yes
+on branch      t538-tunnel-restart
+subject        tunnel: script the quick tunnel start, stop and restart, and prove /health returns after a restart (T538)
+dirty files    0 (git status --porcelain)
+pip install    exit 0
+make check-smoke exit 0
+run window     2026-12-09T12:10:40Z to 2026-12-09T12:10:49Z, probe port 127.0.0.1:44009
+log sha256     95cf5ee26940506c3db4d061ff872a8351a27361ab8a4b2ced3510feaaa1e3a5
+
+check-smoke transcript, verbatim:
+
+scripts/smoke.sh 
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           10880cac4eee tunnel: script the quick tunnel start, stop and restart, and prove /health returns after a restart (T538)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/.hermes/cache/scratch/t575/clone-t538-tunnel-restart/.venv/bin/python 3.12.3
+  waitress           3.0.2
+  fixture            /home/liskov/.hermes/cache/scratch/t575/clone-t538-tunnel-restart/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            /home/liskov/.hermes/cache/scratch/t575/clone-t538-tunnel-restart/.venv/bin/python -m waitress --listen=127.0.0.1:46471 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2587110
+  bind               http://127.0.0.1:46471
+  log: INFO:waitress:Serving on http://127.0.0.1:46471
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/.hermes/cache/scratch/t575/clone-t538-tunnel-restart/fixtures/sample_sheet_stub.png http://127.0.0.1:46471/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 12:10:48 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+GET /health    http 200
+body sha256    7461126b676e6e82f802ec1af619539f0ef400842f18a620eea7556e306f4e2c
+body           {"commit": "10880cac4eee825aaf12f8ad04c6acc6353767b4", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+--- --------------------------------------------------------------------------
+branch 3 of 6: t541-tunnel-runbook
+--- --------------------------------------------------------------------------
+tip sha        81f8aeb1bac72369a8445f71a533895fc21b0f53
+matches set    yes
+on branch      t541-tunnel-runbook
+subject        evidence: hand the deploy off at 7072cf0 with the tunnel cold start and restart named (T547)
+dirty files    0 (git status --porcelain)
+pip install    exit 0
+make check-smoke exit 0
+run window     2026-12-09T12:10:49Z to 2026-12-09T12:10:57Z, probe port 127.0.0.1:51091
+log sha256     52c2afcf383178a938482220727a29330e89789ec442a8a74e74d7938d279ce3
+
+check-smoke transcript, verbatim:
+
+scripts/smoke.sh 
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           81f8aeb1bac7 evidence: hand the deploy off at 7072cf0 with the tunnel cold start and restart named (T547)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/.hermes/cache/scratch/t575/clone-t541-tunnel-runbook/.venv/bin/python 3.12.3
+  waitress           3.0.2
+  fixture            /home/liskov/.hermes/cache/scratch/t575/clone-t541-tunnel-runbook/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            /home/liskov/.hermes/cache/scratch/t575/clone-t541-tunnel-runbook/.venv/bin/python -m waitress --listen=127.0.0.1:44625 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2587419
+  bind               http://127.0.0.1:44625
+  log: INFO:waitress:Serving on http://127.0.0.1:44625
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/.hermes/cache/scratch/t575/clone-t541-tunnel-runbook/fixtures/sample_sheet_stub.png http://127.0.0.1:44625/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 12:10:56 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+GET /health    http 200
+body sha256    a07e1195289f1f4a3da35979e19a5008a6eebcc3f9307ebf86f35673d59ffd0f
+body           {"commit": "81f8aeb1bac72369a8445f71a533895fc21b0f53", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+--- --------------------------------------------------------------------------
+branch 4 of 6: t549-tunnel-supervisor
+--- --------------------------------------------------------------------------
+tip sha        db6102f6679bb2f6385a4398fe577081aaa7cdba
+matches set    yes
+on branch      t549-tunnel-supervisor
+subject        tunnel: supervise cloudflared with a bounded restart loop and prove two recoveries (T549)
+dirty files    0 (git status --porcelain)
+pip install    exit 0
+make check-smoke exit 0
+run window     2026-12-09T12:10:57Z to 2026-12-09T12:11:06Z, probe port 127.0.0.1:34789
+log sha256     e5f971487e53d595e7c142bbde37a64d034116649adbaba8b5175fc823080280
+
+check-smoke transcript, verbatim:
+
+scripts/smoke.sh 
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           db6102f6679b tunnel: supervise cloudflared with a bounded restart loop and prove two recoveries (T549)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/.hermes/cache/scratch/t575/clone-t549-tunnel-supervisor/.venv/bin/python 3.12.3
+  waitress           3.0.2
+  fixture            /home/liskov/.hermes/cache/scratch/t575/clone-t549-tunnel-supervisor/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            /home/liskov/.hermes/cache/scratch/t575/clone-t549-tunnel-supervisor/.venv/bin/python -m waitress --listen=127.0.0.1:41337 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2587720
+  bind               http://127.0.0.1:41337
+  log: INFO:waitress:Serving on http://127.0.0.1:41337
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/.hermes/cache/scratch/t575/clone-t549-tunnel-supervisor/fixtures/sample_sheet_stub.png http://127.0.0.1:41337/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 12:11:05 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+GET /health    http 200
+body sha256    8f9b96b462b4940c7969df0acb9982120fbf699acb6ad0cf99722c1c99e02af2
+body           {"commit": "db6102f6679bb2f6385a4398fe577081aaa7cdba", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+--- --------------------------------------------------------------------------
+branch 5 of 6: t552-supervisor-runbook
+--- --------------------------------------------------------------------------
+tip sha        eb44827143e3ba8fa8fbec8eeef08fc354d94bdd
+matches set    yes
+on branch      t552-supervisor-runbook
+subject        evidence: hand the deploy off at b33055a with the supervisor section and the cold start named (T561)
+dirty files    0 (git status --porcelain)
+pip install    exit 0
+make check-smoke exit 0
+run window     2026-12-09T12:11:06Z to 2026-12-09T12:11:14Z, probe port 127.0.0.1:56807
+log sha256     897ab6835266d646cc107936b77fb4d03052a3c6ce2b9b6bbcd76f89d9ef8a02
+
+check-smoke transcript, verbatim:
+
+scripts/smoke.sh 
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           eb44827143e3 evidence: hand the deploy off at b33055a with the supervisor section and the cold start named (T561)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/.hermes/cache/scratch/t575/clone-t552-supervisor-runbook/.venv/bin/python 3.12.3
+  waitress           3.0.2
+  fixture            /home/liskov/.hermes/cache/scratch/t575/clone-t552-supervisor-runbook/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            /home/liskov/.hermes/cache/scratch/t575/clone-t552-supervisor-runbook/.venv/bin/python -m waitress --listen=127.0.0.1:56089 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2588026
+  bind               http://127.0.0.1:56089
+  log: INFO:waitress:Serving on http://127.0.0.1:56089
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/.hermes/cache/scratch/t575/clone-t552-supervisor-runbook/fixtures/sample_sheet_stub.png http://127.0.0.1:56089/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 12:11:13 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+GET /health    http 200
+body sha256    c1385f10f415bfa6cc84e45d1f44023a28073a98f6d0b91f223a42cbc94c6b3d
+body           {"commit": "eb44827143e3ba8fa8fbec8eeef08fc354d94bdd", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+--- --------------------------------------------------------------------------
+branch 6 of 6: t557-origin-death
+--- --------------------------------------------------------------------------
+tip sha        d3042775a784aafbae071c00a64860bbaeccd428
+matches set    yes
+on branch      t557-origin-death
+subject        evidence: hand the deploy off at 871799a with the origin-death supervisor, its runbook lines, the transcript and the tip smoke named (T570)
+dirty files    0 (git status --porcelain)
+pip install    exit 0
+make check-smoke exit 0
+run window     2026-12-09T12:11:14Z to 2026-12-09T12:11:22Z, probe port 127.0.0.1:55475
+log sha256     364d7a41adf9a86ad2e6a91cc1cb4f71916c15548086b5290f6b8c62bd47a3ba
+
+check-smoke transcript, verbatim:
+
+scripts/smoke.sh 
+T485 smoke test — runbook section 9, one POST /extract
+
+== 0. tree
+  git HEAD           d3042775a784 evidence: hand the deploy off at 871799a with the origin-death supervisor, its runbook lines, the transcript and the tip smoke named (T570)
+  entry point        web.wsgi:application
+  interpreter        /home/liskov/.hermes/cache/scratch/t575/clone-t557-origin-death/.venv/bin/python 3.12.3
+  waitress           3.0.2
+  fixture            /home/liskov/.hermes/cache/scratch/t575/clone-t557-origin-death/fixtures/sample_sheet_stub.png
+  fixture sha256     9cba4930df65e7599da828245908fecd2c2f7799f961705d68bd6e66bb17a3f9
+
+== 1. server
+  command            /home/liskov/.hermes/cache/scratch/t575/clone-t557-origin-death/.venv/bin/python -m waitress --listen=127.0.0.1:37015 --threads=4 --backlog=64 --connection-limit=64 --channel-timeout=30 --cleanup-interval=10 --max-request-body-size=22020096 --max-request-header-size=65536 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application
+  pid                2588254
+  bind               http://127.0.0.1:37015
+  log: INFO:waitress:Serving on http://127.0.0.1:37015
+
+== 2. the request
+  command            curl -sS -X POST -F image=@/home/liskov/.hermes/cache/scratch/t575/clone-t557-origin-death/fixtures/sample_sheet_stub.png http://127.0.0.1:37015/extract
+  response headers   HTTP/1.1 200 OK|Content-Length: 1122|Content-Type: application/json|Date: Wed, 09 Dec 2026 12:11:22 GMT|Server: ec8achecker|
+
+== 3. the four figures
+  status         PASS     200
+  Server header  PASS     ec8achecker
+  body bytes     PASS     1122
+  body sha256    PASS     f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+== 4. body
+  keys     checks,fields,first_seen,image_sha256,provenance,rows,sheet_id,status,unread_rows
+  sheet_id 024-13-04-006  status COMPLETE
+
+RESULT PASS — 200, Server: ec8achecker, 1122 bytes, sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1
+
+GET /health    http 200
+body sha256    132428c6980fb835004e581e580718531fc4ad989f88d1be282b19e2a6dc59c5
+body           {"commit": "d3042775a784aafbae071c00a64860bbaeccd428", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+
+4. Order, and one correction to the landing set
+
+The runs above follow landing set section 4 exactly: t534-public-bind, t538-tunnel-restart,
+t541-tunnel-runbook, t549-tunnel-supervisor, t552-supervisor-runbook, t557-origin-death.
+Containment was measured in each clone with `git merge-base --is-ancestor <tip> HEAD`, in the
+clone made for that row, so the result is about the trees that were tested and not about the
+working repository. A 1 means that tip is an ancestor of the clone's HEAD.
+
+    clone at tip                 t534 t538 t541 t549 t552 t557
+    t534-public-bind              1    0    0    0    0    0
+    t538-tunnel-restart           1    1    0    0    0    0
+    t541-tunnel-runbook           1    1    1    0    0    0
+    t549-tunnel-supervisor        1    1    1    1    0    0
+    t552-supervisor-runbook       1    1    1    1    1    0
+    t557-origin-death             1    1    1    1    0    1
+
+Five of the six tips contain every earlier tip. The sixth does not: eb44827, the
+t552-supervisor-runbook tip, is not an ancestor of d304277, the t557-origin-death tip
+(`git merge-base --is-ancestor eb44827 d304277` exits 1 in the repository and in every clone).
+eb44827 and 871799a are both children of b33055a, so the six tips are not the strictly linear
+chain that landing set section 1 describes, and the section 5 cell that lists t552-supervisor-runbook
+as an ancestor of t557-origin-death is wrong. The fork is one evidence commit wide: `git diff
+--stat b33055a eb44827` shows one file, evidence/DEPLOY_HANDOFF_T552.md, 426 insertions, and no
+code, test, fixture, Makefile or runbook line. b33055a itself is an ancestor of d304277, so the
+T557 tree carries the T552 runbook text and lacks only the T561 handoff document.
+
+This does not change what the push lands, because the landing set names one refspec per branch
+and all six tips are named in the approval sentence. It does change section 4's account of how
+the transfer happens: the fifth refspec, t552-supervisor-runbook at eb44827, is the one that
+carries b33055a and its ancestors, so it is not a fast forward of an object the remote already
+has, and the last refspec is not the one that lands the whole set. Each of the six tips was
+cloned and tested green here, so the approval condition holds for the set as approved.
+
+I did not edit evidence/LANDING_SET_liskov.md. It is the record the approval cites, and a
+silent correction to it would make the approval and the evidence disagree without saying so.
+The two sentences above are the correction; folding them into the landing set should be its own
+ticket with its own read-back.
+
+5. What is verified
+
+Every tip sha in section 3 was read back with `git rev-parse HEAD` in the clone and equals the
+sha in landing set section 3. Every clone had an empty `git status --porcelain`, so no untracked
+file from the working repository leaked into a test tree. Each check-smoke transcript prints the
+clone's own interpreter path and its own git HEAD, so the row cannot be another branch's run.
+The four pinned figures passed in all six runs: status 200, Server: ec8achecker, 1122 bytes, and
+sha256 f23881b5436f536f70d7276ed8acbd82d9d668632c2fb9a4c9f2d0a5ad5363f1, which is the same body
+the T485 and T521 runs pinned. Each /health body names the tip of its own branch, so the probe
+measured the tree under test.
+
+6. What is not verified
+
+Only the CPython 3.12.3 interpreter was used, because requirements-prod.txt pins rpds-py per
+interpreter tag and this run installed one leg. The 3.14 leg is not claimed here.
+The /health reads are loopback on an ephemeral port, not through the public tunnel; T572 already
+recorded one tunnel read at d304277 in landing set section 6, and this ticket repeats nothing
+public. The clones live under /home/liskov/.hermes/cache/scratch/t575/, which is pruned when
+idle, so the transcripts are reproduced in section 3 rather than referenced by path.
+
+7. What is left
+
+The push, under the approval sentence in landing set section 9. This ticket did not push, did
+not merge and did not touch main, which stays at edda3d3. The correction in section 4 is owed to
+the landing set as a separate change.
+
+8. Blockers
+
+None for the smoke proof. The one defect found is a documentation error in the landing set's
+ancestry claims, recorded in section 4, and it does not stop the push it describes.
