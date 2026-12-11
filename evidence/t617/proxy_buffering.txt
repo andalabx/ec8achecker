@@ -1,0 +1,29 @@
+# T617 control — proxy hop vs loopback, 2026-12-09T16:21:42Z
+# host ours-street-performs-wayne.trycloudflare.com
+
+## head-only wrong-token POST over the public host (declares 8 MiB, sends none)
+connections to 127.0.0.1:18000 (gate)   at t+4s: 0
+connections to 127.0.0.1:8140 (origin)  at t+4s: 0
+mode=head declared_content_length=8388608 body_bytes_sent=0
+elapsed=15.100s response_bytes=0
+STATUS none (no response inside the client's wait)
+{"mode": "head", "elapsed": 15.1, "response_bytes": 0, "body_bytes_sent": 0}
+
+## chunked wrong-token POST over the public host (1 KiB chunk, no terminal chunk)
+connections to 127.0.0.1:18000 (gate)   at t+4s: 0
+connections to 127.0.0.1:8140 (origin)  at t+4s: 0
+mode=full declared_content_length=4096 body_bytes_sent=4096
+elapsed=15.111s response_bytes=0
+STATUS none (no response inside the client's wait)
+{"mode": "full", "elapsed": 15.111, "response_bytes": 0, "body_bytes_sent": 4096}
+
+## the same probe straight at the gate on loopback, no proxy hop
+mode=head declared_content_length=8388608 body_bytes_sent=0
+elapsed=0.003s response_bytes=209
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+Content-Length: 66
+WWW-Authenticate: Bearer realm="/extract"
+Connection: close
+BODY 66 bytes '{"error": "unauthorized", "message": "a bearer token is required"}'
+{"mode": "head", "elapsed": 0.003, "response_bytes": 209, "body_bytes_sent": 0}

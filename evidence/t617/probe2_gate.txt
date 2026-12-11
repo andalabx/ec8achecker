@@ -1,0 +1,43 @@
+# T617 probe 2 — tunnel re-pointed at the T600 gate on 18000; origin still on 8140
+# 2026-12-09T16:21:06Z  host=ours-street-performs-wayne.trycloudflare.com
+# supervisor 2809740  cloudflared 2809885
+# tunnel argv: /tmp/cloudflared tunnel --url http://127.0.0.1:18000 --no-autoupdate --protocol http2 --loglevel info 
+# gate argv:   .venv/bin/python -m web.front --listen=127.0.0.1:18000 --upstream=127.0.0.1:8140 
+# origin argv: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application 
+
+## GET /health
+{"commit": "ad36f741a3d21856d3553f755e50cfd6acf64060", "max_part_header_bytes": 65536, "max_upload_bytes": 20971520, "status": "ok"}
+status=200
+
+## gate /proc/2814440/io and origin /proc/2809567/io BEFORE
+gate:   rchar: 3684949 wchar: 625 write_bytes: 0 
+origin: rchar: 3911035 wchar: 7639 write_bytes: 16384 
+
+## A. wrong token, full 618,496-byte body (three runs)
+elapsed=0.145s response_bytes=362
+HTTP/1.1 401 Unauthorized
+BODY 66 bytes '{"error": "unauthorized", "message": "a bearer token is required"}'
+elapsed=0.171s response_bytes=362
+HTTP/1.1 401 Unauthorized
+BODY 66 bytes '{"error": "unauthorized", "message": "a bearer token is required"}'
+elapsed=0.131s response_bytes=362
+HTTP/1.1 401 Unauthorized
+BODY 66 bytes '{"error": "unauthorized", "message": "a bearer token is required"}'
+
+## gate and origin io AFTER A
+gate:   rchar: 3684949 wchar: 625 write_bytes: 0 
+origin: rchar: 3911035 wchar: 7639 write_bytes: 16384 
+
+## B. wrong token, headers only, declares 8 MiB, sends none, 10 s wait
+mode=head declared_content_length=8388608 body_bytes_sent=0
+elapsed=15.110s response_bytes=0
+STATUS none (no response inside the client's wait)
+{"mode": "head", "elapsed": 15.11, "response_bytes": 0, "body_bytes_sent": 0}
+
+## C. right token, fixtures/sample_sheet_stub.png (forwarding sanity)
+status=200 time=0.108302 bytes=1122
+{"checks": {"cast_within_accredited": true, "rows_sum_matches_total_valid": true, "valid_plus_rejected_matches_cast": true}, "fields": {"accredited_voters": {"bbox": [118, 240, 141, 32], "confidence":
+
+## gate and origin io AFTER C
+gate:   rchar: 3684949 wchar: 625 write_bytes: 0 
+origin: rchar: 3919284 wchar: 14653 write_bytes: 24576 

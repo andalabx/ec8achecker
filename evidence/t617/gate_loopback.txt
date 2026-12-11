@@ -1,0 +1,27 @@
+## loopback sanity: gate on 18000 -> origin 8140, before the tunnel change
+gate   io BEFORE: write_bytes: 0 rchar: 3684949
+origin io BEFORE: write_bytes: 745472 rchar: 3676145
+-- A full wrong-token body, 618,496 bytes
+mode=full declared_content_length=618496 body_bytes_sent=618496
+elapsed=0.006s response_bytes=209
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+Content-Length: 66
+WWW-Authenticate: Bearer realm="/extract"
+Connection: close
+BODY 66 bytes '{"error": "unauthorized", "message": "a bearer token is required"}'
+{"mode": "full", "elapsed": 0.006, "response_bytes": 209, "body_bytes_sent": 618496}
+gate   io AFTER : write_bytes: 0 rchar: 3684949
+origin io AFTER : write_bytes: 745472 rchar: 3676145
+-- B head-only, declares 8 MiB, sends none, 6 s wait
+mode=head declared_content_length=8388608 body_bytes_sent=0
+elapsed=0.006s response_bytes=209
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+Content-Length: 66
+WWW-Authenticate: Bearer realm="/extract"
+Connection: close
+BODY 66 bytes '{"error": "unauthorized", "message": "a bearer token is required"}'
+{"mode": "head", "elapsed": 0.006, "response_bytes": 209, "body_bytes_sent": 0}
+gate   io AFTER : write_bytes: 0 rchar: 3684949
+origin io AFTER : write_bytes: 745472 rchar: 3676145

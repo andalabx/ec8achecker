@@ -1,0 +1,45 @@
+# T617 probe 1 — public tunnel as found, before any change
+# 2026-12-09T16:08:22Z  host=winston-newton-baptist-timeline.trycloudflare.com
+# tunnel argv: /tmp/cloudflared tunnel --url http://127.0.0.1:8140 --no-autoupdate --protocol http2 --loglevel info 
+# origin argv: /home/liskov/work/repos/naijaocr/.venv/bin/python -m waitress --listen=127.0.0.1:8140 --threads=4 --ident=ec8achecker --no-expose-tracebacks web.wsgi:application 
+
+## origin /proc/2674642/io BEFORE
+rchar: 3676121
+wchar: 99139
+read_bytes: 638976
+write_bytes: 126976
+
+## A. wrong token, full 618,496-byte body
+mode=full declared_content_length=618496 body_bytes_sent=618496
+elapsed=0.318s response_bytes=362
+HTTP/1.1 401 Unauthorized
+Date: Wed, 09 Dec 2026 16:08:22 GMT
+Content-Type: application/json
+Content-Length: 66
+Connection: close
+CF-Ray: a67544a4af3826a4-LHR
+CF-Cache-Status: DYNAMIC
+Server: cloudflare
+WWW-Authenticate: Bearer realm="/extract"
+X-Robots-Tag: none
+X-Robots-Tag: none
+BODY 66 bytes '{"error": "unauthorized", "message": "a bearer token is required"}'
+{"mode": "full", "elapsed": 0.318, "response_bytes": 362, "body_bytes_sent": 618496}
+
+## origin /proc/2674642/io AFTER A
+rchar: 3676122
+wchar: 717636
+read_bytes: 1150976
+write_bytes: 745472
+
+## B. wrong token, headers only, declares 8 MiB, sends none, 10 s wait
+mode=head declared_content_length=8388608 body_bytes_sent=0
+elapsed=15.105s response_bytes=0
+STATUS none (no response inside the client's wait)
+{"mode": "head", "elapsed": 15.105, "response_bytes": 0, "body_bytes_sent": 0}
+
+## origin /proc/2674642/io AFTER B
+rchar: 3676125
+wchar: 717639
+read_bytes: 1155072
+write_bytes: 745472
