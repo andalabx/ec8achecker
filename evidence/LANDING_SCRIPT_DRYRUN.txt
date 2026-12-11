@@ -1,0 +1,277 @@
+T604 landing set: dry-run and preflight transcript
+Captured 2026-12-09T16:02:19+01:00 on vmi3125414
+Repo /home/liskov/work/repos/naijaocr, HEAD 7e40311 (t600-bearer-early-reject)
+Remote github https://github.com/andalabx/ec8achecker.git
+Script scripts/land_bearer_set.sh sha256 79c0a6f97b10ec4af5a3dd7b2135aaf8ec25a86a79cd1bbdab02d1001d38d6b7
+Snapshot evidence/landing_set_remote_7e40311.txt sha256 c58c3b042702cb6634acc68a39ecefd17f132c4849b428e16cd2320a73876e75
+
+Remote before any run: 15 heads, sha256 80a9d27adce702b0e6cfaf160e339660a75774f1f529a2e7e20751fbf02e11e8
+
+### green path, default mode: preflight then one dry-run push
+$ scripts/land_bearer_set.sh
+repo    /home/liskov/work/repos/naijaocr
+remote  github  https://github.com/andalabx/ec8achecker.git
+packet  evidence/DEPLOY_HANDOFF_BEARER.md
+mode    dry-run
+
+== 1. rows, in push order (packet section 3) ==
+  1 t534-public-bind           ok    tip 736e7cb  parent edda3d3  merge-base 736e7cb  d304277-ancestor no
+  2 t538-tunnel-restart        ok    tip 10880ca  parent 736e7cb  merge-base 10880ca  d304277-ancestor no
+  3 t541-tunnel-runbook        ok    tip 81f8aeb  parent 7072cf0  merge-base 81f8aeb  d304277-ancestor no
+  4 t549-tunnel-supervisor     ok    tip db6102f  parent 81f8aeb  merge-base db6102f  d304277-ancestor no
+  5 t552-supervisor-runbook    ok    tip eb44827  parent b33055a  merge-base b33055a  d304277-ancestor no
+  6 t557-origin-death          ok    tip 8aac627  parent d304277  merge-base d304277  d304277-ancestor yes
+  7 t588-extract-bearer-token  ok    tip 7e40311  parent ad36f74  merge-base d304277  d304277-ancestor yes
+
+== 2. the packet is on the last row's tip ==
+  ok    7e40311 is an ancestor of t588-extract-bearer-token (7e40311)
+
+== 3. push order (packet section 5) ==
+  ok    t534-public-bind first parent edda3d3 is an ancestor of t538-tunnel-restart tip 10880ca
+  ok    t538-tunnel-restart first parent 736e7cb is an ancestor of t541-tunnel-runbook tip 81f8aeb
+  ok    t541-tunnel-runbook first parent 7072cf0 is an ancestor of t549-tunnel-supervisor tip db6102f
+  ok    t549-tunnel-supervisor first parent 81f8aeb is an ancestor of t552-supervisor-runbook tip eb44827
+  ok    t552-supervisor-runbook first parent b33055a is an ancestor of t557-origin-death tip 8aac627
+  ok    t557-origin-death first parent d304277 is an ancestor of t588-extract-bearer-token tip 7e40311
+
+== 4. the remote is the one the packet read ==
+  snapshot  /home/liskov/work/repos/naijaocr/evidence/landing_set_remote_7e40311.txt  15 heads  sha256 80a9d27adce702b0e6cfaf160e339660a75774f1f529a2e7e20751fbf02e11e8
+  live      github  15 heads  sha256 80a9d27adce702b0e6cfaf160e339660a75774f1f529a2e7e20751fbf02e11e8
+  ok    every remote head is at the sha the snapshot recorded
+  ok    none of the seven refs is on github yet
+
+PREFLIGHT GREEN  7 refs, 15 on the remote, remote unchanged since the snapshot
+
+== rollback, if and only if this push creates those refs ==
+ROLLBACK git push github --delete refs/heads/t534-public-bind refs/heads/t538-tunnel-restart refs/heads/t541-tunnel-runbook refs/heads/t549-tunnel-supervisor refs/heads/t552-supervisor-runbook refs/heads/t557-origin-death refs/heads/t588-extract-bearer-token
+
+== dry run: one push, seven refspecs in order, no objects moved ==
+
+$ git push --dry-run github refs/heads/t534-public-bind:refs/heads/t534-public-bind refs/heads/t538-tunnel-restart:refs/heads/t538-tunnel-restart refs/heads/t541-tunnel-runbook:refs/heads/t541-tunnel-runbook refs/heads/t549-tunnel-supervisor:refs/heads/t549-tunnel-supervisor refs/heads/t552-supervisor-runbook:refs/heads/t552-supervisor-runbook refs/heads/t557-origin-death:refs/heads/t557-origin-death refs/heads/t588-extract-bearer-token:refs/heads/t588-extract-bearer-token
+To https://github.com/andalabx/ec8achecker.git
+ * [new branch]      t534-public-bind -> t534-public-bind
+ * [new branch]      t538-tunnel-restart -> t538-tunnel-restart
+ * [new branch]      t541-tunnel-runbook -> t541-tunnel-runbook
+ * [new branch]      t549-tunnel-supervisor -> t549-tunnel-supervisor
+ * [new branch]      t552-supervisor-runbook -> t552-supervisor-runbook
+ * [new branch]      t557-origin-death -> t557-origin-death
+ * [new branch]      t588-extract-bearer-token -> t588-extract-bearer-token
+
+DRY RUN OK  nothing was pushed; the real push is this command without --dry-run
+exit=0
+
+### green path, --one-by-one: seven dry-run pushes, one ref each
+$ scripts/land_bearer_set.sh --one-by-one
+repo    /home/liskov/work/repos/naijaocr
+remote  github  https://github.com/andalabx/ec8achecker.git
+packet  evidence/DEPLOY_HANDOFF_BEARER.md
+mode    one-by-one
+
+== 1. rows, in push order (packet section 3) ==
+  1 t534-public-bind           ok    tip 736e7cb  parent edda3d3  merge-base 736e7cb  d304277-ancestor no
+  2 t538-tunnel-restart        ok    tip 10880ca  parent 736e7cb  merge-base 10880ca  d304277-ancestor no
+  3 t541-tunnel-runbook        ok    tip 81f8aeb  parent 7072cf0  merge-base 81f8aeb  d304277-ancestor no
+  4 t549-tunnel-supervisor     ok    tip db6102f  parent 81f8aeb  merge-base db6102f  d304277-ancestor no
+  5 t552-supervisor-runbook    ok    tip eb44827  parent b33055a  merge-base b33055a  d304277-ancestor no
+  6 t557-origin-death          ok    tip 8aac627  parent d304277  merge-base d304277  d304277-ancestor yes
+  7 t588-extract-bearer-token  ok    tip 7e40311  parent ad36f74  merge-base d304277  d304277-ancestor yes
+
+== 2. the packet is on the last row's tip ==
+  ok    7e40311 is an ancestor of t588-extract-bearer-token (7e40311)
+
+== 3. push order (packet section 5) ==
+  ok    t534-public-bind first parent edda3d3 is an ancestor of t538-tunnel-restart tip 10880ca
+  ok    t538-tunnel-restart first parent 736e7cb is an ancestor of t541-tunnel-runbook tip 81f8aeb
+  ok    t541-tunnel-runbook first parent 7072cf0 is an ancestor of t549-tunnel-supervisor tip db6102f
+  ok    t549-tunnel-supervisor first parent 81f8aeb is an ancestor of t552-supervisor-runbook tip eb44827
+  ok    t552-supervisor-runbook first parent b33055a is an ancestor of t557-origin-death tip 8aac627
+  ok    t557-origin-death first parent d304277 is an ancestor of t588-extract-bearer-token tip 7e40311
+
+== 4. the remote is the one the packet read ==
+  snapshot  /home/liskov/work/repos/naijaocr/evidence/landing_set_remote_7e40311.txt  15 heads  sha256 80a9d27adce702b0e6cfaf160e339660a75774f1f529a2e7e20751fbf02e11e8
+  live      github  15 heads  sha256 80a9d27adce702b0e6cfaf160e339660a75774f1f529a2e7e20751fbf02e11e8
+  ok    every remote head is at the sha the snapshot recorded
+  ok    none of the seven refs is on github yet
+
+PREFLIGHT GREEN  7 refs, 15 on the remote, remote unchanged since the snapshot
+
+== rollback, if and only if this push creates those refs ==
+ROLLBACK git push github --delete refs/heads/t534-public-bind refs/heads/t538-tunnel-restart refs/heads/t541-tunnel-runbook refs/heads/t549-tunnel-supervisor refs/heads/t552-supervisor-runbook refs/heads/t557-origin-death refs/heads/t588-extract-bearer-token
+
+== dry run: seven pushes, one ref each, in order ==
+
+$ git push --dry-run github refs/heads/t534-public-bind:refs/heads/t534-public-bind
+To https://github.com/andalabx/ec8achecker.git
+ * [new branch]      t534-public-bind -> t534-public-bind
+
+$ git push --dry-run github refs/heads/t538-tunnel-restart:refs/heads/t538-tunnel-restart
+To https://github.com/andalabx/ec8achecker.git
+ * [new branch]      t538-tunnel-restart -> t538-tunnel-restart
+
+$ git push --dry-run github refs/heads/t541-tunnel-runbook:refs/heads/t541-tunnel-runbook
+To https://github.com/andalabx/ec8achecker.git
+ * [new branch]      t541-tunnel-runbook -> t541-tunnel-runbook
+
+$ git push --dry-run github refs/heads/t549-tunnel-supervisor:refs/heads/t549-tunnel-supervisor
+To https://github.com/andalabx/ec8achecker.git
+ * [new branch]      t549-tunnel-supervisor -> t549-tunnel-supervisor
+
+$ git push --dry-run github refs/heads/t552-supervisor-runbook:refs/heads/t552-supervisor-runbook
+To https://github.com/andalabx/ec8achecker.git
+ * [new branch]      t552-supervisor-runbook -> t552-supervisor-runbook
+
+$ git push --dry-run github refs/heads/t557-origin-death:refs/heads/t557-origin-death
+To https://github.com/andalabx/ec8achecker.git
+ * [new branch]      t557-origin-death -> t557-origin-death
+
+$ git push --dry-run github refs/heads/t588-extract-bearer-token:refs/heads/t588-extract-bearer-token
+To https://github.com/andalabx/ec8achecker.git
+ * [new branch]      t588-extract-bearer-token -> t588-extract-bearer-token
+
+DRY RUN OK  7 refs accepted in order; nothing was pushed
+exit=0
+
+### red path 1, one deliberately wrong ref (evidence/t604/wrong_ref.table)
+$ scripts/land_bearer_set.sh --table evidence/t604/wrong_ref.table
+repo    /home/liskov/work/repos/naijaocr
+remote  github  https://github.com/andalabx/ec8achecker.git
+packet  evidence/DEPLOY_HANDOFF_BEARER.md
+mode    dry-run
+
+== 1. rows, in push order (packet section 3) ==
+  1 t534-public-bind           ok    tip 736e7cb  parent edda3d3  merge-base 736e7cb  d304277-ancestor no
+  2 t538-tunnel-restart        ok    tip 10880ca  parent 736e7cb  merge-base 10880ca  d304277-ancestor no
+  3 t541-tunnel-runbook        ok    tip 81f8aeb  parent 7072cf0  merge-base 81f8aeb  d304277-ancestor no
+  4 t549-tunnel-supervisor     ok    tip db6102f  parent 81f8aeb  merge-base db6102f  d304277-ancestor no
+  5 t552-supervisor-runbook    ok    tip eb44827  parent b33055a  merge-base b33055a  d304277-ancestor no
+  6 t521-smoke-matrix          RED    tip: packet 8aac6275f0e666ba362831c2f3fe12f6ce9f943e, tree edda3d3ee3c845ee00a4414fb71a355417229707;  first parent: packet d3042775a784aafbae071c00a64860bbaeccd428, tree c0f360b5b24792ef0dc73866a8a3a4f809b1ba3d;  merge base with d304277: packet d3042775a784aafbae071c00a64860bbaeccd428, tree edda3d3ee3c845ee00a4414fb71a355417229707;  d304277-ancestor: packet yes, tree no;
+  7 t588-extract-bearer-token  ok    tip 7e40311  parent ad36f74  merge-base d304277  d304277-ancestor yes
+
+== 2. the packet is on the last row's tip ==
+  ok    7e40311 is an ancestor of t588-extract-bearer-token (7e40311)
+
+== 3. push order (packet section 5) ==
+  ok    t534-public-bind first parent edda3d3 is an ancestor of t538-tunnel-restart tip 10880ca
+  ok    t538-tunnel-restart first parent 736e7cb is an ancestor of t541-tunnel-runbook tip 81f8aeb
+  ok    t541-tunnel-runbook first parent 7072cf0 is an ancestor of t549-tunnel-supervisor tip db6102f
+  ok    t549-tunnel-supervisor first parent 81f8aeb is an ancestor of t552-supervisor-runbook tip eb44827
+RED  t552-supervisor-runbook first parent b33055a is not an ancestor of t521-smoke-matrix tip edda3d3
+  ok    t521-smoke-matrix first parent c0f360b is an ancestor of t588-extract-bearer-token tip 7e40311
+  the refspec order would send objects a later row needs first
+
+== 4. the remote is the one the packet read ==
+  snapshot  /home/liskov/work/repos/naijaocr/evidence/landing_set_remote_7e40311.txt  15 heads  sha256 80a9d27adce702b0e6cfaf160e339660a75774f1f529a2e7e20751fbf02e11e8
+  live      github  15 heads  sha256 80a9d27adce702b0e6cfaf160e339660a75774f1f529a2e7e20751fbf02e11e8
+  ok    every remote head is at the sha the snapshot recorded
+RED  refs/heads/t521-smoke-matrix is already on github, so the push would not be a create
+
+PREFLIGHT RED (3)  nothing was pushed; no rollback line, because no ref was created
+exit=1
+
+### red path 2, fork flattened in the table (evidence/t604/flattened_fork.table)
+$ scripts/land_bearer_set.sh --table evidence/t604/flattened_fork.table
+repo    /home/liskov/work/repos/naijaocr
+remote  github  https://github.com/andalabx/ec8achecker.git
+packet  evidence/DEPLOY_HANDOFF_BEARER.md
+mode    dry-run
+
+== 1. rows, in push order (packet section 3) ==
+  1 t534-public-bind           ok    tip 736e7cb  parent edda3d3  merge-base 736e7cb  d304277-ancestor no
+  2 t538-tunnel-restart        ok    tip 10880ca  parent 736e7cb  merge-base 10880ca  d304277-ancestor no
+  3 t541-tunnel-runbook        ok    tip 81f8aeb  parent 7072cf0  merge-base 81f8aeb  d304277-ancestor no
+  4 t549-tunnel-supervisor     ok    tip db6102f  parent 81f8aeb  merge-base db6102f  d304277-ancestor no
+  5 t552-supervisor-runbook    RED    first parent: packet db6102f6679bb2f6385a4398fe577081aaa7cdba, tree b33055a4f716024acdcbbea659b8d09201e92320;  merge base with d304277: packet db6102f6679bb2f6385a4398fe577081aaa7cdba, tree b33055a4f716024acdcbbea659b8d09201e92320;
+  6 t557-origin-death          ok    tip 8aac627  parent d304277  merge-base d304277  d304277-ancestor yes
+  7 t588-extract-bearer-token  ok    tip 7e40311  parent ad36f74  merge-base d304277  d304277-ancestor yes
+
+== 2. the packet is on the last row's tip ==
+  ok    7e40311 is an ancestor of t588-extract-bearer-token (7e40311)
+
+== 3. push order (packet section 5) ==
+  ok    t534-public-bind first parent edda3d3 is an ancestor of t538-tunnel-restart tip 10880ca
+  ok    t538-tunnel-restart first parent 736e7cb is an ancestor of t541-tunnel-runbook tip 81f8aeb
+  ok    t541-tunnel-runbook first parent 7072cf0 is an ancestor of t549-tunnel-supervisor tip db6102f
+  ok    t549-tunnel-supervisor first parent 81f8aeb is an ancestor of t552-supervisor-runbook tip eb44827
+  ok    t552-supervisor-runbook first parent b33055a is an ancestor of t557-origin-death tip 8aac627
+  ok    t557-origin-death first parent d304277 is an ancestor of t588-extract-bearer-token tip 7e40311
+
+== 4. the remote is the one the packet read ==
+  snapshot  /home/liskov/work/repos/naijaocr/evidence/landing_set_remote_7e40311.txt  15 heads  sha256 80a9d27adce702b0e6cfaf160e339660a75774f1f529a2e7e20751fbf02e11e8
+  live      github  15 heads  sha256 80a9d27adce702b0e6cfaf160e339660a75774f1f529a2e7e20751fbf02e11e8
+  ok    every remote head is at the sha the snapshot recorded
+  ok    none of the seven refs is on github yet
+
+PREFLIGHT RED (1)  nothing was pushed; no rollback line, because no ref was created
+exit=1
+
+### refused path, --push without LANDING_PUSH_CONFIRM=yes
+$ scripts/land_bearer_set.sh --push
+repo    /home/liskov/work/repos/naijaocr
+remote  github  https://github.com/andalabx/ec8achecker.git
+packet  evidence/DEPLOY_HANDOFF_BEARER.md
+mode    push
+
+== 1. rows, in push order (packet section 3) ==
+  1 t534-public-bind           ok    tip 736e7cb  parent edda3d3  merge-base 736e7cb  d304277-ancestor no
+  2 t538-tunnel-restart        ok    tip 10880ca  parent 736e7cb  merge-base 10880ca  d304277-ancestor no
+  3 t541-tunnel-runbook        ok    tip 81f8aeb  parent 7072cf0  merge-base 81f8aeb  d304277-ancestor no
+  4 t549-tunnel-supervisor     ok    tip db6102f  parent 81f8aeb  merge-base db6102f  d304277-ancestor no
+  5 t552-supervisor-runbook    ok    tip eb44827  parent b33055a  merge-base b33055a  d304277-ancestor no
+  6 t557-origin-death          ok    tip 8aac627  parent d304277  merge-base d304277  d304277-ancestor yes
+  7 t588-extract-bearer-token  ok    tip 7e40311  parent ad36f74  merge-base d304277  d304277-ancestor yes
+
+== 2. the packet is on the last row's tip ==
+  ok    7e40311 is an ancestor of t588-extract-bearer-token (7e40311)
+
+== 3. push order (packet section 5) ==
+  ok    t534-public-bind first parent edda3d3 is an ancestor of t538-tunnel-restart tip 10880ca
+  ok    t538-tunnel-restart first parent 736e7cb is an ancestor of t541-tunnel-runbook tip 81f8aeb
+  ok    t541-tunnel-runbook first parent 7072cf0 is an ancestor of t549-tunnel-supervisor tip db6102f
+  ok    t549-tunnel-supervisor first parent 81f8aeb is an ancestor of t552-supervisor-runbook tip eb44827
+  ok    t552-supervisor-runbook first parent b33055a is an ancestor of t557-origin-death tip 8aac627
+  ok    t557-origin-death first parent d304277 is an ancestor of t588-extract-bearer-token tip 7e40311
+
+== 4. the remote is the one the packet read ==
+  snapshot  /home/liskov/work/repos/naijaocr/evidence/landing_set_remote_7e40311.txt  15 heads  sha256 80a9d27adce702b0e6cfaf160e339660a75774f1f529a2e7e20751fbf02e11e8
+  live      github  15 heads  sha256 80a9d27adce702b0e6cfaf160e339660a75774f1f529a2e7e20751fbf02e11e8
+  ok    every remote head is at the sha the snapshot recorded
+  ok    none of the seven refs is on github yet
+
+PREFLIGHT GREEN  7 refs, 15 on the remote, remote unchanged since the snapshot
+
+== rollback, if and only if this push creates those refs ==
+ROLLBACK git push github --delete refs/heads/t534-public-bind refs/heads/t538-tunnel-restart refs/heads/t541-tunnel-runbook refs/heads/t549-tunnel-supervisor refs/heads/t552-supervisor-runbook refs/heads/t557-origin-death refs/heads/t588-extract-bearer-token
+
+REFUSED  --push needs LANDING_PUSH_CONFIRM=yes; nothing was pushed
+exit=3
+
+### environment path, remote that does not exist
+$ scripts/land_bearer_set.sh --remote nosuch
+ENV  no remote named 'nosuch' in /home/liskov/work/repos/naijaocr
+exit=2
+
+### environment path, a table that is not seven rows
+$ scripts/land_bearer_set.sh --table /home/liskov/.hermes/cache/scratch/t604/six.table
+ENV  the packet's set is seven rows; this table has 1
+exit=2
+
+### remote after every run, read from the remote
+$ git ls-remote --heads github | sort -k2
+edda3d3ee3c845ee00a4414fb71a355417229707	refs/heads/main
+c38040fc1e348a5c7ef9acc2950d6f9728472fc5	refs/heads/t317-skeleton
+08b1393167ac94d449ccd5854aad3afa0ddca26d	refs/heads/t329-extract-endpoint
+c237047ad00470ec5e1a96f86f94743c117606bd	refs/heads/t332-http-extract
+25088589ee2f8b4a1b718b5eaf7adb62232234b2	refs/heads/t389-stream-body
+885b888a67a7f2721f389154df4b98ee31bfdf43	refs/heads/t403-handoff
+816bcab5bfb80b68367172ca0a9b9432af674c23	refs/heads/t432-wsgi-entry
+20021c7d5047f5724b30180f9abc339887dc2d2e	refs/heads/t436-load20
+401f83d6e523cddd6aaa4b766bd0ef8c74c2c546	refs/heads/t447-waitress
+8dfa44b77131f1b3fb42eb8e5e199066ef6f17ac	refs/heads/t459-concurrent20
+37e3bf5ddf6a5c2c0aeec41132a44c0a83d6babc	refs/heads/t461-idle-bound
+dfb116c5743db0923de0054c2c7b9c39b45dfe74	refs/heads/t485-smoke
+569b95f4afd59213bed02844dbc2e4ab009e4f99	refs/heads/t490-check-smoke
+3fad1d9f163074a281e53a9eefb1399a468dfbd8	refs/heads/t517-cp314-hash
+edda3d3ee3c845ee00a4414fb71a355417229707	refs/heads/t521-smoke-matrix
+heads=15 sha256=80a9d27adce702b0e6cfaf160e339660a75774f1f529a2e7e20751fbf02e11e8
+seven refs present on remote: 0
+local refs unchanged: t534-public-bind 736e7cb t538-tunnel-restart 10880ca t541-tunnel-runbook 81f8aeb t549-tunnel-supervisor db6102f t552-supervisor-runbook eb44827 t557-origin-death 8aac627 t588-extract-bearer-token 7e40311 
